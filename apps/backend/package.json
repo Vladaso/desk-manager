@@ -1,0 +1,21 @@
+{
+  "name": "@desk-manager/backend",
+  "version": "1.0.0",
+  "description": "Backend for Desk manager",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "build": "tsc",
+    "start": "node dist/main.js"
+  },
+  "dependencies": {
+    "@desk-manager/shared": "1.0.0",
+    "@hono/node-server": "^1.19.5",
+    "hono": "^4.9.10"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.17",
+    "tsx": "^4.7.1",
+    "typescript": "^5.8.3"
+  }
+}

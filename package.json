@@ -1,0 +1,31 @@
+{
+	"name": "desk-manager",
+	"description": "Desk manager monorepo",
+	"private": true,
+	"workspaces": [
+		"apps/*",
+		"packages/*"
+	],
+	"scripts": {
+		"dev": "npx concurrently \"npm run dev:web\" \"npm run dev:mobile\" \"npm run dev:backend\"",
+		"dev:web": "cd apps/web && npm run dev",
+		"dev:mobile": "cd apps/mobile && npm run start",
+		"dev:backend": "cd apps/backend && npm run dev",
+		"build:web": "cd apps/web && npm run build",
+		"build:ios": "cd apps/mobile && npx expo run:ios",
+		"build:android": "cd apps/mobile && npx expo run:android",
+		"build:backend": "cd apps/backend && npm run build",
+		"infra:up": "cd infra/docker && docker compose up -d",
+		"infra:down": "cd infra/docker && docker compose down",
+		"format": "npx @biomejs/biome format --write",
+		"prepare": "husky"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "2.2.5",
+		"husky": "^9.1.7"
+	},
+	"overrides": {
+		"react": "19.1.0",
+		"react-dom": "19.1.0"
+	}
+}
