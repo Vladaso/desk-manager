@@ -1,0 +1,17 @@
+import type { BackendRouterType } from '@desk-manager/shared'
+import { hc } from 'hono/client'
+import { authClient } from '../auth/client'
+import { Env } from '../env'
+
+export const client = hc<BackendRouterType>(`${Env.backendUrl}/`, {
+  init: {
+    credentials: 'omit',
+  },
+  fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+    const cookies = authClient.getCookie()
+    const headers = {
+      Cookie: cookies,
+    }
+    return fetch(input, { ...init, headers, credentials: 'omit' })
+  },
+})

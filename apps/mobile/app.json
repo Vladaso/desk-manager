@@ -2,7 +2,7 @@
   "expo": {
     "name": "Desk Manager",
     "slug": "desk-manager",
-    "scheme": "deskmanager",
+    "scheme": "desk-manager",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",

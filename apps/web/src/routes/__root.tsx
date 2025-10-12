@@ -1,6 +1,25 @@
-import { createRootRoute, Outlet } from '@tanstack/react-router'
 import '../globals.css'
+import { createRootRouteWithContext, Outlet, redirect } from '@tanstack/react-router'
+import { authClient } from '@/lib/auth/client'
+import type { QueryClient } from '@tanstack/react-query'
 
-const RootLayout = () => <Outlet />
+const RootLayout = () => {
+  return <Outlet />
+}
 
-export const Route = createRootRoute({ component: RootLayout })
+export const Route = createRootRouteWithContext<{
+  queryClient: QueryClient
+}>()({
+  component: RootLayout,
+  beforeLoad: async ({ location }) => {
+    const openRoutes = ['/login', '/signup']
+    if (openRoutes.includes(location.pathname)) return
+
+    const session = await authClient.getSession()
+    if (!session.data) {
+      throw redirect({
+        to: '/login',
+      })
+    }
+  },
+})

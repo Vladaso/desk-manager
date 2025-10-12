@@ -1,10 +1,15 @@
 {
   "name": "@desk-manager/shared",
+  "type": "module",
   "version": "1.0.0",
   "description": "Shared TypeScript types for Desk manager",
   "main": "src/index.ts",
   "types": "src/index.ts",
   "exports": {
     ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "better-auth": "^1.3.27",
+    "zod": "^4.1.5"
   }
 }

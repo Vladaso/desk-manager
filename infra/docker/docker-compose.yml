@@ -13,7 +13,7 @@ services:
       - POSTGRES_DB=desk-manager
     volumes:
       - postgres-data:/var/lib/postgresql/data
-    restart: unless-stopped
+    restart: no
     pull_policy: never
 
   wifi2ble-box-simulator:
@@ -31,7 +31,7 @@ services:
       - wifi2ble-box-simulator-config:/app/config
     environment:
       - PYTHONUNBUFFERED=1
-    restart: unless-stopped
+    restart: no
     pull_policy: never
     # Override default command if needed
     # command: ["python", "simulator/main.py", "--port", "8000", "--desks", "10", "--speed", "60"]

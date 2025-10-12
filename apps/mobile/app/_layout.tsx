@@ -14,6 +14,8 @@ import { KeyboardProvider } from 'react-native-keyboard-controller'
 import { StatusBar } from 'expo-status-bar'
 import { useEffect } from 'react'
 import { Toaster } from 'sonner-native'
+import { AuthProvider } from '../lib/providers/auth-provider'
+import * as SplashScreen from 'expo-splash-screen'
 
 const queryClient = new QueryClient()
 
@@ -23,6 +25,8 @@ onlineManager.setEventListener((setOnline) => {
   })
   return eventSubscription.remove
 })
+
+SplashScreen.preventAutoHideAsync()
 
 export default function RootLayout() {
   const onAppStateChange = (status: AppStateStatus) => {
@@ -38,15 +42,17 @@ export default function RootLayout() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <GestureHandlerRootView>
-        <TamaguiProvider config={config}>
-          <KeyboardProvider>
-            <Slot />
-            <StatusBar style="auto" />
-          </KeyboardProvider>
-          <Toaster />
-        </TamaguiProvider>
-      </GestureHandlerRootView>
+      <AuthProvider>
+        <GestureHandlerRootView>
+          <TamaguiProvider config={config}>
+            <KeyboardProvider>
+              <Slot />
+              <StatusBar style="auto" />
+            </KeyboardProvider>
+            <Toaster />
+          </TamaguiProvider>
+        </GestureHandlerRootView>
+      </AuthProvider>
     </QueryClientProvider>
   )
 }
