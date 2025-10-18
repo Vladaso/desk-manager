@@ -1,4 +1,4 @@
-import type { BackendRouterType } from '@desk-manager/shared'
+import type { BackendRouterType } from '../../../../backend/src/main'
 import { hc } from 'hono/client'
 
 export const client = hc<BackendRouterType>(`${import.meta.env.VITE_BACKEND_URL as string}/`, {

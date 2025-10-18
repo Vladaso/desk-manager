@@ -26,8 +26,9 @@
 
     "baseUrl": ".",
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*", "../backend/src/*"]
     }
   },
-  "include": ["src"]
+  "include": ["src"],
+  "exclude": ["../../apps/backend"]
 }

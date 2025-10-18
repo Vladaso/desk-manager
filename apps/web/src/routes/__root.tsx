@@ -2,9 +2,17 @@ import '../globals.css'
 import { createRootRouteWithContext, Outlet, redirect } from '@tanstack/react-router'
 import { authClient } from '@/lib/auth/client'
 import type { QueryClient } from '@tanstack/react-query'
+import ModalsProvider from '@/providers/modals-provider'
+import { Toaster } from 'sonner'
 
 const RootLayout = () => {
-  return <Outlet />
+  return (
+    <>
+      <Outlet />
+      <ModalsProvider />
+      <Toaster />
+    </>
+  )
 }
 
 export const Route = createRootRouteWithContext<{
@@ -19,6 +27,13 @@ export const Route = createRootRouteWithContext<{
     if (!session.data) {
       throw redirect({
         to: '/login',
+      })
+    }
+
+    const onboardingRoutes = ['/onboarding']
+    if (!session.data.user.organization?.id && !onboardingRoutes.includes(location.pathname)) {
+      throw redirect({
+        to: '/onboarding',
       })
     }
   },

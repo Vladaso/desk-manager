@@ -37,4 +37,7 @@ export const Roles = {
   roles,
   typedList,
   hierarchy: ROLE_HIERARCHY,
+  admin: 'admin',
+  employee: 'employee',
+  cleaner: 'cleaner',
 }

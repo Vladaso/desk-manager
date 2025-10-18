@@ -1,6 +1,9 @@
 import { createAuthClient } from 'better-auth/react'
 import { organizationClient, customSessionClient } from 'better-auth/client/plugins'
-import { Roles, type AuthServerType } from '@desk-manager/shared'
+import { Roles } from '@desk-manager/shared'
+import type { auth } from '../../../../backend/src/lib/auth/auth'
+
+type AuthServerType = typeof auth
 
 export const authClient = createAuthClient({
   baseURL: import.meta.env.VITE_BACKEND_URL,
