@@ -1,18 +1,298 @@
-import { View, Text } from 'tamagui'
-import { useAuth } from '../../../lib/providers/auth-provider'
-import { format } from 'date-fns'
+import { Text, View, ScrollView } from 'tamagui'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import Navbar from '@/components/common/navbar'
+import { Image } from 'expo-image'
+import {
+  Button as SwiftUIButton,
+  ContextMenu as SwiftUIContextMenu,
+  Host as SwiftUIHost,
+} from '@expo/ui/swift-ui'
+
+import {
+  ArrowRightToLine,
+  ChevronDown,
+  ChevronUp,
+  CircleAlert,
+  GalleryHorizontalEnd,
+  Map as MapIcon,
+  MoreVertical,
+  Pin,
+  Play,
+  Radio,
+} from '@tamagui/lucide-icons'
+import { Alert, Dimensions, Platform, TouchableOpacity } from 'react-native'
+import { router } from 'expo-router'
+
+const mockPresets = [
+  {
+    id: 1,
+    value: 74,
+  },
+  {
+    id: 2,
+    value: 120,
+  },
+  {
+    id: 3,
+    value: 100,
+  },
+]
 
 export default function Index() {
-  const { user } = useAuth()
+  const insets = useSafeAreaInsets()
+
+  const handleAndroidMoreMenu = (preset: (typeof mockPresets)[number]) => {
+    Alert.alert('Delete preset', 'Are you sure you want to delete this preset?', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: () => console.log('delete', preset) },
+    ])
+  }
 
   return (
-    <View flex={1} justifyContent="center" alignItems="center">
-      <Text>Id: {user?.id}</Text>
-      <Text>Name: {user?.name}</Text>
-      <Text>Email: {user?.email}</Text>
-      <Text>Role: {user?.role}</Text>
-      <Text>Organization: {user?.organization?.name}</Text>
-      <Text>Created At: {format(new Date(user?.createdAt ?? ''), 'dd/MM/yyyy')}</Text>
+    <View flex={1} paddingTop={insets.top}>
+      <Navbar title="Your Desk" />
+
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        marginTop={'$2'}
+        contentContainerStyle={{ paddingBottom: 100 }}
+      >
+        <Image
+          source={require('../../../assets/images/hero-desk.png')}
+          style={{ width: '100%', height: Dimensions.get('window').height * 0.3 }}
+        />
+
+        <View
+          width={'100%'}
+          flexDirection={'row'}
+          justifyContent={'space-between'}
+          alignItems={'center'}
+          paddingHorizontal={'$3.5'}
+        >
+          <View flexDirection={'column'} gap={'$1'}>
+            <Text textTransform={'uppercase'} fontSize={'$3'} fontWeight={'bold'}>
+              Standing Desk
+            </Text>
+
+            <View flexDirection={'row'} alignItems={'center'} gap={'$2'}>
+              <Radio strokeWidth={1.5} size={20} color={'$default-green'} />
+              <Text
+                fontSize={'$2.5'}
+                textTransform="uppercase"
+                fontWeight={'500'}
+                color={'$default-green'}
+              >
+                Connected
+              </Text>
+            </View>
+          </View>
+
+          <TouchableOpacity activeOpacity={0.7} onPress={() => router.push('/office-map')}>
+            <View
+              backgroundColor={'white'}
+              width={50}
+              height={50}
+              borderRadius={'100%'}
+              alignItems={'center'}
+              justifyContent={'center'}
+              shadowColor={'gray'}
+              shadowOffset={{ width: 0, height: 2 }}
+              shadowOpacity={0.25}
+              shadowRadius={3.84}
+              elevationAndroid={5}
+            >
+              <MapIcon strokeWidth={1.5} size={24} />
+            </View>
+          </TouchableOpacity>
+        </View>
+
+        <Text fontSize={22} fontWeight={'600'} marginTop={'$1'} paddingHorizontal={'$3.5'}>
+          Ready for operation
+        </Text>
+
+        <View
+          flexDirection={'row'}
+          justifyContent={'space-between'}
+          alignItems={'center'}
+          paddingHorizontal={'$3.5'}
+        >
+          <Text fontFamily={'16Segments-Basic'} fontSize={36} color="black" marginVertical={'$4'}>
+            64 cm
+          </Text>
+
+          <TouchableOpacity activeOpacity={0.7} onPress={() => {}}>
+            <Pin strokeWidth={1.5} size={24} />
+          </TouchableOpacity>
+        </View>
+
+        <View flexDirection={'row'} gap={'$2'} marginTop={'$1'} paddingHorizontal={'$3.5'}>
+          <TouchableOpacity
+            activeOpacity={0.7}
+            onPress={() => {}}
+            style={{
+              flex: 1,
+              backgroundColor: 'white',
+              paddingVertical: 10,
+              borderRadius: 10,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <ChevronUp strokeWidth={1.5} size={32} />
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            activeOpacity={0.7}
+            onPress={() => {}}
+            style={{
+              flex: 1,
+              backgroundColor: 'white',
+              paddingVertical: 10,
+              borderRadius: 10,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <ChevronDown strokeWidth={1.5} size={32} />
+          </TouchableOpacity>
+        </View>
+
+        <View
+          flexDirection={'row'}
+          alignItems={'center'}
+          gap={'$2'}
+          marginTop={'$4'}
+          paddingHorizontal={'$3.5'}
+        >
+          <GalleryHorizontalEnd strokeWidth={1.5} size={24} />
+          <Text fontSize={18} fontWeight={'600'}>
+            Presets
+          </Text>
+        </View>
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          marginTop={'$4'}
+          paddingHorizontal={'$3.5'}
+          contentContainerStyle={{ gap: '$2', paddingRight: '$3.5' }}
+        >
+          {mockPresets.map((preset) =>
+            Platform.OS === 'android' ? (
+              <TouchableOpacity key={preset.id} activeOpacity={0.7} onPress={() => {}}>
+                <View
+                  width={'$12'}
+                  height={'$10'}
+                  flexDirection={'column'}
+                  justifyContent={'space-between'}
+                  backgroundColor={'white'}
+                  borderRadius={'$4'}
+                  padding={'$3'}
+                >
+                  <View
+                    flexDirection={'row'}
+                    alignItems={'center'}
+                    justifyContent={'space-between'}
+                  >
+                    <Play strokeWidth={1.5} size={24} />
+                    <TouchableOpacity
+                      activeOpacity={0.7}
+                      onPress={() => handleAndroidMoreMenu(preset)}
+                    >
+                      <MoreVertical strokeWidth={1.5} size={20} />
+                    </TouchableOpacity>
+                  </View>
+                  <Text fontSize={18} fontWeight={'600'}>
+                    {preset.value} cm
+                  </Text>
+                </View>
+              </TouchableOpacity>
+            ) : (
+              <SwiftUIHost key={preset.id}>
+                <SwiftUIContextMenu>
+                  <SwiftUIContextMenu.Items>
+                    <SwiftUIButton
+                      systemImage="trash"
+                      color="red"
+                      onPress={() => console.log('delete', preset)}
+                    >
+                      Delete
+                    </SwiftUIButton>
+                  </SwiftUIContextMenu.Items>
+                  <SwiftUIContextMenu.Trigger>
+                    <TouchableOpacity key={preset.id} activeOpacity={0.7} onPress={() => {}}>
+                      <View
+                        width={'$12'}
+                        height={'$10'}
+                        flexDirection={'column'}
+                        justifyContent={'space-between'}
+                        backgroundColor={'white'}
+                        borderRadius={'$4'}
+                        padding={'$3'}
+                      >
+                        <View
+                          flexDirection={'row'}
+                          alignItems={'center'}
+                          justifyContent={'space-between'}
+                        >
+                          <Play strokeWidth={1.5} size={24} />
+                        </View>
+                        <Text fontSize={18} fontWeight={'600'}>
+                          {preset.value} cm
+                        </Text>
+                      </View>
+                    </TouchableOpacity>
+                  </SwiftUIContextMenu.Trigger>
+                </SwiftUIContextMenu>
+              </SwiftUIHost>
+            )
+          )}
+        </ScrollView>
+
+        <View
+          flexDirection={'row'}
+          alignItems={'center'}
+          gap={'$2'}
+          marginTop={'$4'}
+          paddingHorizontal={'$3.5'}
+        >
+          <CircleAlert strokeWidth={1.5} size={24} color={'$default-green'} />
+          <Text fontSize={18} fontWeight={'600'} color={'$default-green'}>
+            Upcoming change
+          </Text>
+        </View>
+
+        <View paddingHorizontal={'$3.5'}>
+          <View backgroundColor="white" padding={'$3.5'} borderRadius={'$4'} marginTop={'$4'}>
+            <Text fontSize={18} fontWeight={'600'}>
+              Stand up
+            </Text>
+            <Text fontSize={14} marginTop={'$1.5'}>
+              Your desk will be raised to <Text fontWeight="bold">90 cm</Text> in{' '}
+              <Text fontWeight="bold">23 minutes</Text>.
+            </Text>
+
+            <View marginTop={'$6'} flexDirection={'row'} justifyContent={'space-between'}>
+              <TouchableOpacity activeOpacity={0.7} onPress={() => {}}>
+                <Text fontSize={16} fontWeight={'bold'}>
+                  Skip
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                activeOpacity={0.7}
+                onPress={() => {}}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
+              >
+                <Text fontSize={16} fontWeight={'bold'} color={'$default-green'}>
+                  Fast forward
+                </Text>
+                <ArrowRightToLine strokeWidth={1.5} size={20} color={'$default-green'} />
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </ScrollView>
     </View>
   )
 }

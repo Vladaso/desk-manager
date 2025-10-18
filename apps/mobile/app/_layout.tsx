@@ -15,6 +15,7 @@ import { StatusBar } from 'expo-status-bar'
 import { useEffect } from 'react'
 import { Toaster } from 'sonner-native'
 import { AuthProvider } from '../lib/providers/auth-provider'
+import { useFonts } from 'expo-font'
 import * as SplashScreen from 'expo-splash-screen'
 
 const queryClient = new QueryClient()
@@ -29,6 +30,16 @@ onlineManager.setEventListener((setOnline) => {
 SplashScreen.preventAutoHideAsync()
 
 export default function RootLayout() {
+  const [loaded, error] = useFonts({
+    '16Segments-Basic': require('../assets/fonts/16Segments-Basic.ttf'),
+  })
+
+  useEffect(() => {
+    if (loaded || error) {
+      SplashScreen.hideAsync()
+    }
+  }, [loaded, error])
+
   const onAppStateChange = (status: AppStateStatus) => {
     if (Platform.OS !== 'web') {
       focusManager.setFocused(status === 'active')
@@ -39,6 +50,10 @@ export default function RootLayout() {
     const subscription = AppState.addEventListener('change', onAppStateChange)
     return () => subscription.remove()
   })
+
+  if (!loaded && !error) {
+    return null
+  }
 
   return (
     <QueryClientProvider client={queryClient}>

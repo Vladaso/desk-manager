@@ -1,9 +1,10 @@
-import { Redirect, SplashScreen, Stack } from 'expo-router'
+import { Redirect, SplashScreen, Stack, usePathname } from 'expo-router'
 import { useAuth } from '../../lib/providers/auth-provider'
 import { useEffect } from 'react'
 
 export default function AuthLayout() {
   const { user, isLoading } = useAuth()
+  const pathname = usePathname()
 
   useEffect(() => {
     async function hideSplashScreen() {
@@ -23,5 +24,14 @@ export default function AuthLayout() {
     return <Redirect href="/login" />
   }
 
-  return <Stack screenOptions={{ headerShown: false }} initialRouteName="(tabs)"></Stack>
+  if (!user.organization?.id && pathname !== '/onboarding') {
+    return <Redirect href="/onboarding" />
+  }
+
+  return (
+    <Stack screenOptions={{ headerShown: false }} initialRouteName="(tabs)">
+      <Stack.Screen name="account/index" />
+      <Stack.Screen name="office-map/index" options={{ presentation: 'containedModal' }} />
+    </Stack>
+  )
 }
