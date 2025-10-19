@@ -15,7 +15,7 @@
 		"infra:up": "cd infra/docker && docker compose up -d",
 		"infra:down": "cd infra/docker && docker compose down",
 		"format": "npx @biomejs/biome format --write",
-		"prepare": "npx husky"
+		"prepare": "npx husky && cd apps/mobile && pnpm run build:plugins"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.2.5",

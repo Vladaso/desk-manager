@@ -7,7 +7,6 @@ import {
   ContextMenu as SwiftUIContextMenu,
   Host as SwiftUIHost,
 } from '@expo/ui/swift-ui'
-
 import {
   ArrowRightToLine,
   ChevronDown,
@@ -22,6 +21,15 @@ import {
 } from '@tamagui/lucide-icons'
 import { Alert, Dimensions, Platform, TouchableOpacity } from 'react-native'
 import { router } from 'expo-router'
+import { useEffect, useRef, useState } from 'react'
+import { AppState } from 'react-native'
+import {
+  startListening,
+  addChangeListener,
+  removeListener,
+  disableListening,
+  sendToWatch,
+} from '@/modules/watch-module'
 
 const mockPresets = [
   {
@@ -41,11 +49,129 @@ const mockPresets = [
 export default function Index() {
   const insets = useSafeAreaInsets()
 
+  const [heightUpdateMode, setHeightUpdateMode] = useState<'up' | 'down' | null>(null)
+  const [height, setHeight] = useState(0)
+  const isLongPressActive = useRef(false)
+
+  const sendHeightToWatch = async (finalHeight: number) => {
+    try {
+      await sendToWatch({ height: finalHeight })
+    } catch (error) {
+      console.error('Error sending height to watch:', error)
+    }
+  }
+
+  const handlePresetSelect = (preset: (typeof mockPresets)[number]) => {
+    setHeight(preset.value)
+    sendHeightToWatch(preset.value)
+  }
+
   const handleAndroidMoreMenu = (preset: (typeof mockPresets)[number]) => {
     Alert.alert('Delete preset', 'Are you sure you want to delete this preset?', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: () => console.log('delete', preset) },
     ])
+  }
+
+  const appState = useRef(AppState.currentState)
+  useEffect(() => {
+    startListening()
+
+    addChangeListener((val) => {
+      setHeight(val.height)
+    })
+
+    return () => {
+      removeListener()
+    }
+  }, [])
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (nextAppState) => {
+      if (nextAppState === 'inactive') {
+        disableListening()
+        removeListener()
+      }
+
+      if (appState.current.match(/inactive|background/) && nextAppState === 'active') {
+        startListening()
+
+        addChangeListener((val) => {
+          setHeight(val.height)
+        })
+      }
+
+      appState.current = nextAppState
+    })
+
+    return () => {
+      subscription.remove()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!heightUpdateMode) return
+
+    const interval = setInterval(() => {
+      if (heightUpdateMode === 'up') {
+        setHeight((prev) => prev + 1)
+      } else if (heightUpdateMode === 'down') {
+        setHeight((prev) => {
+          const newHeight = prev - 1
+          if (newHeight < 0) return prev
+          return newHeight
+        })
+      }
+    }, 200)
+
+    return () => clearInterval(interval)
+  }, [heightUpdateMode])
+
+  const handleUpPress = () => {
+    if (!isLongPressActive.current) {
+      const newHeight = height + 1
+      setHeight(newHeight)
+      sendHeightToWatch(newHeight)
+    }
+  }
+
+  const handleUpLongPress = () => {
+    isLongPressActive.current = true
+    setHeightUpdateMode('up')
+  }
+
+  const handleUpPressOut = () => {
+    if (isLongPressActive.current) {
+      setHeightUpdateMode(null)
+      sendHeightToWatch(height)
+      setTimeout(() => {
+        isLongPressActive.current = false
+      }, 100)
+    }
+  }
+
+  const handleDownPress = () => {
+    if (!isLongPressActive.current) {
+      if (height <= 0) return
+      const newHeight = height - 1
+      setHeight(newHeight)
+      sendHeightToWatch(newHeight)
+    }
+  }
+
+  const handleDownLongPress = () => {
+    isLongPressActive.current = true
+    setHeightUpdateMode('down')
+  }
+
+  const handleDownPressOut = () => {
+    if (isLongPressActive.current) {
+      setHeightUpdateMode(null)
+      sendHeightToWatch(height)
+      setTimeout(() => {
+        isLongPressActive.current = false
+      }, 100)
+    }
   }
 
   return (
@@ -117,7 +243,7 @@ export default function Index() {
           paddingHorizontal={'$3.5'}
         >
           <Text fontFamily={'16Segments-Basic'} fontSize={36} color="black" marginVertical={'$4'}>
-            64 cm
+            {height} cm
           </Text>
 
           <TouchableOpacity activeOpacity={0.7} onPress={() => {}}>
@@ -128,7 +254,9 @@ export default function Index() {
         <View flexDirection={'row'} gap={'$2'} marginTop={'$1'} paddingHorizontal={'$3.5'}>
           <TouchableOpacity
             activeOpacity={0.7}
-            onPress={() => {}}
+            onPressIn={handleUpPress}
+            onLongPress={handleUpLongPress}
+            onPressOut={handleUpPressOut}
             style={{
               flex: 1,
               backgroundColor: 'white',
@@ -143,7 +271,9 @@ export default function Index() {
 
           <TouchableOpacity
             activeOpacity={0.7}
-            onPress={() => {}}
+            onPressIn={handleDownPress}
+            onLongPress={handleDownLongPress}
+            onPressOut={handleDownPressOut}
             style={{
               flex: 1,
               backgroundColor: 'white',
@@ -179,7 +309,11 @@ export default function Index() {
         >
           {mockPresets.map((preset) =>
             Platform.OS === 'android' ? (
-              <TouchableOpacity key={preset.id} activeOpacity={0.7} onPress={() => {}}>
+              <TouchableOpacity
+                key={preset.id}
+                activeOpacity={0.7}
+                onPress={() => handlePresetSelect(preset)}
+              >
                 <View
                   width={'$12'}
                   height={'$10'}
@@ -220,7 +354,11 @@ export default function Index() {
                     </SwiftUIButton>
                   </SwiftUIContextMenu.Items>
                   <SwiftUIContextMenu.Trigger>
-                    <TouchableOpacity key={preset.id} activeOpacity={0.7} onPress={() => {}}>
+                    <TouchableOpacity
+                      key={preset.id}
+                      activeOpacity={0.7}
+                      onPress={() => handlePresetSelect(preset)}
+                    >
                       <View
                         width={'$12'}
                         height={'$10'}
