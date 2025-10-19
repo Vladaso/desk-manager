@@ -1,6 +1,5 @@
 import type { UseFormReturn } from 'react-hook-form'
 import type { z } from 'zod'
-import type { updateWifi2BleUrlSchema } from '@desk-manager/shared'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
 import { Badge } from '@/components/ui/badge'
@@ -17,6 +16,7 @@ import {
 import { Building2, Microchip, RefreshCw, Circle } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { getRoleIcon, getRoleBadgeVariant, capitalizeRole } from './utils'
+import type { updateOrganizationSchema } from '@desk-manager/shared'
 
 interface Organization {
   id: string
@@ -31,9 +31,9 @@ interface OrganizationSectionProps {
   organization?: Organization
   userRole?: string
   canManageMembers: boolean
-  wifi2BleUrlForm: UseFormReturn<z.infer<typeof updateWifi2BleUrlSchema>>
+  updateOrganizationForm: UseFormReturn<z.infer<typeof updateOrganizationSchema>>
   isSyncing: boolean
-  onUpdateWifi2BleUrl: (data: z.infer<typeof updateWifi2BleUrlSchema>) => Promise<void>
+  onUpdateOrganization: (data: z.infer<typeof updateOrganizationSchema>) => Promise<void>
   onManualSync: () => Promise<void>
 }
 
@@ -41,9 +41,9 @@ export function OrganizationSection({
   organization,
   userRole,
   canManageMembers,
-  wifi2BleUrlForm,
+  updateOrganizationForm,
   isSyncing,
-  onUpdateWifi2BleUrl,
+  onUpdateOrganization,
   onManualSync,
 }: OrganizationSectionProps) {
   return (
@@ -139,14 +139,16 @@ export function OrganizationSection({
                   <Circle
                     className={cn(
                       'h-2 w-2 fill-current',
-                      wifi2BleUrlForm.watch('wifi2bleUrl')
+                      updateOrganizationForm.watch('wifiBleBoxUrl')
                         ? 'text-green-500'
                         : 'text-muted-foreground'
                     )}
                   />
                   <div>
                     <p className="text-sm font-medium">
-                      {wifi2BleUrlForm.watch('wifi2bleUrl') ? 'Connected' : 'Not Configured'}
+                      {updateOrganizationForm.watch('wifiBleBoxUrl')
+                        ? 'Connected'
+                        : 'Not Configured'}
                     </p>
                     <p className="text-xs text-muted-foreground">
                       Last synced:{' '}
@@ -163,7 +165,7 @@ export function OrganizationSection({
                   size="sm"
                   variant="outline"
                   onClick={onManualSync}
-                  disabled={isSyncing || !wifi2BleUrlForm.watch('wifi2bleUrl')}
+                  disabled={isSyncing || !updateOrganizationForm.watch('wifiBleBoxUrl')}
                 >
                   <RefreshCw className={cn('h-4 w-4', isSyncing && 'animate-spin')} />
                 </Button>
@@ -172,14 +174,14 @@ export function OrganizationSection({
 
             <Separator />
 
-            <Form {...wifi2BleUrlForm}>
+            <Form {...updateOrganizationForm}>
               <form
-                onSubmit={wifi2BleUrlForm.handleSubmit(onUpdateWifi2BleUrl)}
+                onSubmit={updateOrganizationForm.handleSubmit(onUpdateOrganization)}
                 className="space-y-3"
               >
                 <FormField
-                  control={wifi2BleUrlForm.control}
-                  name="wifi2bleUrl"
+                  control={updateOrganizationForm.control}
+                  name="wifiBleBoxUrl"
                   render={({ field }) => (
                     <FormItem>
                       <FormLabel className="text-sm">WiFi2BLE Box URL</FormLabel>

@@ -1,12 +1,12 @@
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import type { z } from 'zod'
-import type { removeMemberSchema, updateMemberRoleSchema } from '@desk-manager/shared'
 import {
-  addDeviceSchema,
-  type addMemberToOrganizationSchema,
-  updateWifi2BleUrlSchema,
+  updateOrganizationSchema,
+  type removeMemberSchema,
+  type updateMemberRoleSchema,
 } from '@desk-manager/shared'
+import { addDeviceSchema, type addMemberToOrganizationSchema } from '@desk-manager/shared'
 import { authClient } from '@/lib/auth/client'
 import { client } from '@/lib/api/client'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -36,12 +36,10 @@ export default function SettingsDialog() {
     },
   })
 
-  const wifi2BleUrlForm = useForm<z.infer<typeof updateWifi2BleUrlSchema>>({
-    resolver: zodResolver(updateWifi2BleUrlSchema),
-    defaultValues: {
-      wifi2bleUrl: session?.user.organization?.metadata
-        ? JSON.parse(session.user.organization.metadata).wifi2bleUrl || ''
-        : '',
+  const updateOrganizationForm = useForm<z.infer<typeof updateOrganizationSchema>>({
+    resolver: zodResolver(updateOrganizationSchema),
+    values: {
+      wifiBleBoxUrl: session?.user.organization?.wifiBleBoxUrl || '',
     },
   })
 
@@ -114,17 +112,28 @@ export default function SettingsDialog() {
     },
   })
 
+  const { mutateAsync: updateOrganization } = useMutation({
+    mutationFn: async (data: z.infer<typeof updateOrganizationSchema>) => {
+      const response = await client.api.organizations.$put({
+        json: data,
+      })
+      if (!response.ok) {
+        toast.error(await response.json().then((data) => data.message))
+        return
+      }
+      return await response.json()
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['organization', session?.user.organization?.id] })
+      toast.success('Organization updated successfully')
+    },
+  })
+
   const handleAddDevice = async (data: z.infer<typeof addDeviceSchema>) => {
     // TODO: Implement device API endpoint
     console.log('Adding device:', data)
     addDeviceForm.reset()
     toast.success('Device registered successfully')
-  }
-
-  const handleUpdateWifi2BleUrl = async (data: z.infer<typeof updateWifi2BleUrlSchema>) => {
-    // TODO: Implement organization update API endpoint
-    console.log('Updating WiFi2BLE URL:', data)
-    toast.success('WiFi2BLE box URL updated successfully')
   }
 
   const handleManualSync = async () => {
@@ -261,9 +270,11 @@ export default function SettingsDialog() {
                   organization={session?.user.organization}
                   userRole={session?.user.role}
                   canManageMembers={canManageMembers}
-                  wifi2BleUrlForm={wifi2BleUrlForm}
+                  updateOrganizationForm={updateOrganizationForm}
                   isSyncing={isSyncing}
-                  onUpdateWifi2BleUrl={handleUpdateWifi2BleUrl}
+                  onUpdateOrganization={async (data) => {
+                    await updateOrganization(data)
+                  }}
                   onManualSync={handleManualSync}
                 />
               )}

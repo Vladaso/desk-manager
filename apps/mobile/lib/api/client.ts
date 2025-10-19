@@ -1,4 +1,4 @@
-import type { BackendRouterType } from '@desk-manager/shared'
+import type { BackendRouterType } from '../../../../apps/backend/src/main'
 import { hc } from 'hono/client'
 import { authClient } from '../auth/client'
 import { Env } from '../env'

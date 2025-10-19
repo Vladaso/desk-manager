@@ -10,6 +10,11 @@ export const addMemberToOrganizationSchema = z.object({
   role: z.enum(Roles.typedList),
 })
 
+export const updateOrganizationSchema = z.object({
+  name: z.string().min(1, 'Name is required').optional(),
+  wifiBleBoxUrl: z.string().url('Please enter a valid URL').min(1, 'URL is required').optional(),
+})
+
 export const updateMemberRoleSchema = z.object({
   memberId: z.string(),
   role: z.enum(Roles.typedList).optional(),
@@ -17,8 +22,4 @@ export const updateMemberRoleSchema = z.object({
 
 export const removeMemberSchema = z.object({
   memberId: z.string(),
-})
-
-export const updateWifi2BleUrlSchema = z.object({
-  wifi2bleUrl: z.string().url('Please enter a valid URL').min(1, 'URL is required'),
 })

@@ -9,6 +9,7 @@ import {
   createOrganizationSchema,
   removeMemberSchema,
   updateMemberRoleSchema,
+  updateOrganizationSchema,
 } from '@desk-manager/shared'
 import { zValidator } from '@hono/zod-validator'
 import { eq } from 'drizzle-orm'
@@ -143,6 +144,30 @@ const router = new Hono<ExtendedContext>()
       }
     }
   )
+  .put('/', requiredRole('admin'), zValidator('json', updateOrganizationSchema), async (c) => {
+    try {
+      const { name, wifiBleBoxUrl } = c.req.valid('json')
+      const user = c.get('user')
+
+      const userOrganization = await getActiveOrganization(user.id)
+      if (!userOrganization) {
+        return c.json({ message: 'Organization not found' }, 404)
+      }
+
+      await db
+        .update(organization)
+        .set({ name, wifiBleBoxUrl })
+        .where(eq(organization.id, userOrganization.id))
+
+      return c.json({ message: 'Organization updated successfully' })
+    } catch (error) {
+      console.error(error)
+      return c.json(
+        { message: 'Failed to update organization', error: (error as Error).message },
+        500
+      )
+    }
+  })
   .put('/members', requiredRole('admin'), zValidator('json', updateMemberRoleSchema), async (c) => {
     try {
       const { memberId, role } = c.req.valid('json')
