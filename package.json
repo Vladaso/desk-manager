@@ -14,6 +14,8 @@
 		"build:backend": "cd apps/backend && pnpm run build",
 		"infra:up": "cd infra/docker && docker compose up -d",
 		"infra:down": "cd infra/docker && docker compose down",
+		"db:push": "cd apps/backend && npx drizzle-kit push",
+		"db:studio": "cd apps/backend && npx drizzle-kit studio",
 		"format": "npx @biomejs/biome format --write",
 		"prepare": "npx husky && cd apps/mobile && pnpm run build:plugins"
 	},
