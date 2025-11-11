@@ -25,6 +25,17 @@ interface Organization {
   logo: string | null
   createdAt: Date
   metadata: string | null
+  wifiBleBoxUrl?: string | null
+  pollIntervalSeconds?: number | null
+}
+
+interface DeskStatusSummary {
+  configured: boolean
+  wifiBleBoxUrl?: string | null
+  lastSyncedAt?: string | null
+  status?: string | null
+  polling?: boolean
+  deskCount?: number
 }
 
 interface OrganizationSectionProps {
@@ -33,6 +44,8 @@ interface OrganizationSectionProps {
   canManageMembers: boolean
   updateOrganizationForm: UseFormReturn<z.infer<typeof updateOrganizationSchema>>
   isSyncing: boolean
+  deskStatus?: DeskStatusSummary
+  pollIntervalSeconds?: number | null
   onUpdateOrganization: (data: z.infer<typeof updateOrganizationSchema>) => Promise<void>
   onManualSync: () => Promise<void>
 }
@@ -43,9 +56,39 @@ export function OrganizationSection({
   canManageMembers,
   updateOrganizationForm,
   isSyncing,
+  deskStatus,
   onUpdateOrganization,
+  pollIntervalSeconds,
   onManualSync,
 }: OrganizationSectionProps) {
+  const status = deskStatus?.status ?? 'not_configured'
+  const statusMap = {
+    connected: 'text-green-500',
+    polling: 'text-amber-500',
+    error: 'text-destructive',
+    not_configured: 'text-muted-foreground',
+  }
+  const statusLabel =
+    {
+      connected: 'Connected',
+      polling: 'Sync in progress',
+      error: 'Sync error',
+      not_configured: 'Not configured',
+    }[status as keyof typeof statusMap] ?? 'Not configured'
+  const statusColor = statusMap[status as keyof typeof statusMap] ?? 'text-muted-foreground'
+
+  const lastSyncedText = deskStatus?.lastSyncedAt
+    ? new Date(deskStatus.lastSyncedAt).toLocaleString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : 'Never'
+
+  const deskCount = deskStatus?.deskCount ?? 0
+  const isConfigured = Boolean(deskStatus?.configured && deskStatus?.wifiBleBoxUrl)
+
   return (
     <div className="space-y-4 max-w-4xl">
       <div>
@@ -136,28 +179,13 @@ export function OrganizationSection({
             <div className="space-y-3">
               <div className="flex items-center justify-between p-3 border rounded-md bg-muted/30">
                 <div className="flex items-center gap-3">
-                  <Circle
-                    className={cn(
-                      'h-2 w-2 fill-current',
-                      updateOrganizationForm.watch('wifiBleBoxUrl')
-                        ? 'text-green-500'
-                        : 'text-muted-foreground'
-                    )}
-                  />
+                  <Circle className={cn('h-2 w-2 fill-current', statusColor)} />
                   <div>
-                    <p className="text-sm font-medium">
-                      {updateOrganizationForm.watch('wifiBleBoxUrl')
-                        ? 'Connected'
-                        : 'Not Configured'}
-                    </p>
+                    <p className="text-sm font-medium">{statusLabel}</p>
+                    <p className="text-xs text-muted-foreground">Last synced: {lastSyncedText}</p>
+                    <p className="text-xs text-muted-foreground">Desks tracked: {deskCount}</p>
                     <p className="text-xs text-muted-foreground">
-                      Last synced:{' '}
-                      {new Date().toLocaleDateString('en-US', {
-                        month: 'short',
-                        day: 'numeric',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
+                      Poll interval: {pollIntervalSeconds ?? 5}s
                     </p>
                   </div>
                 </div>
@@ -165,9 +193,11 @@ export function OrganizationSection({
                   size="sm"
                   variant="outline"
                   onClick={onManualSync}
-                  disabled={isSyncing || !updateOrganizationForm.watch('wifiBleBoxUrl')}
+                  disabled={isSyncing || !isConfigured}
                 >
-                  <RefreshCw className={cn('h-4 w-4', isSyncing && 'animate-spin')} />
+                  <RefreshCw
+                    className={cn('h-4 w-4', (isSyncing || deskStatus?.polling) && 'animate-spin')}
+                  />
                 </Button>
               </div>
             </div>
@@ -187,6 +217,29 @@ export function OrganizationSection({
                       <FormLabel className="text-sm">WiFi2BLE Box URL</FormLabel>
                       <FormControl>
                         <Input type="url" placeholder="https://wifi2ble.example.com" {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={updateOrganizationForm.control}
+                  name="pollIntervalSeconds"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel className="text-sm">Poll interval (seconds)</FormLabel>
+                      <FormControl>
+                        <Input
+                          type="number"
+                          min={1}
+                          max={60}
+                          step={1}
+                          value={field.value ?? ''}
+                          onChange={(event) => {
+                            const value = event.target.value
+                            field.onChange(value === '' ? undefined : Number(value))
+                          }}
+                        />
                       </FormControl>
                       <FormMessage />
                     </FormItem>

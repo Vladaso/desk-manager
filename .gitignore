@@ -1,3 +1,30 @@
+# Dependencies
 node_modules
+
+# Environment
 .env
+
+# OS
 .DS_Store
+
+# Build artifacts
+.expo/
+**/android/build/
+**/ios/build/
+build/
+dist/
+
+# IDE
+.idea/
+.vscode/
+.claude/
+
+# Lock files (using pnpm)
+package-lock.json
+yarn.lock
+
+# Temp files
+nul
+
+# Project specific
+.files

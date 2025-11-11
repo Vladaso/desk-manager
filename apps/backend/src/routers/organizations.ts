@@ -14,6 +14,7 @@ import {
 import { zValidator } from '@hono/zod-validator'
 import { eq } from 'drizzle-orm'
 import { Hono } from 'hono'
+import { refreshOrganizationPoller } from '@/lib/desks/polling-manager'
 
 const router = new Hono<ExtendedContext>()
   .get('/members', requiredRole('admin'), async (c) => {
@@ -146,7 +147,7 @@ const router = new Hono<ExtendedContext>()
   )
   .put('/', requiredRole('admin'), zValidator('json', updateOrganizationSchema), async (c) => {
     try {
-      const { name, wifiBleBoxUrl } = c.req.valid('json')
+      const { name, wifiBleBoxUrl, pollIntervalSeconds } = c.req.valid('json')
       const user = c.get('user')
 
       const userOrganization = await getActiveOrganization(user.id)
@@ -154,10 +155,16 @@ const router = new Hono<ExtendedContext>()
         return c.json({ message: 'Organization not found' }, 404)
       }
 
-      await db
-        .update(organization)
-        .set({ name, wifiBleBoxUrl })
-        .where(eq(organization.id, userOrganization.id))
+      const payload: Record<string, unknown> = {}
+      if (name) payload.name = name
+      if (wifiBleBoxUrl) payload.wifiBleBoxUrl = wifiBleBoxUrl
+      if (pollIntervalSeconds !== undefined) {
+        payload.pollIntervalSeconds = pollIntervalSeconds
+      }
+
+      await db.update(organization).set(payload).where(eq(organization.id, userOrganization.id))
+
+      await refreshOrganizationPoller(userOrganization.id)
 
       return c.json({ message: 'Organization updated successfully' })
     } catch (error) {

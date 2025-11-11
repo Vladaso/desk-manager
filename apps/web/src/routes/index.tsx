@@ -1,6 +1,7 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, Link } from '@tanstack/react-router'
 import { Monitor } from 'lucide-react'
 import { UserProfileMenu } from '@/components/home/user-profile-menu'
+import { Button } from '@/components/ui/button'
 
 export const Route = createFileRoute('/')({
   component: Index,
@@ -22,6 +23,9 @@ function Index() {
             <p className="text-sm text-muted-foreground/30">
               Coming soon - Interactive desk management
             </p>
+            <Button asChild size="sm" className="mt-4">
+              <Link to="/desks">Open Desk Monitor</Link>
+            </Button>
           </div>
         </div>
       </div>

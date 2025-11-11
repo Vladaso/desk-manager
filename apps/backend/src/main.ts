@@ -6,6 +6,49 @@ import { logger } from 'hono/logger'
 import type { ExtendedContext } from './types'
 import { authMiddleware } from './middleware/auth-middleware'
 import { organizationsRouter } from './routers/organizations'
+import { desksRouter } from './routers/desks'
+
+const apiCatalog = [
+  {
+    level: 'public',
+    endpoints: [
+      { method: 'GET', path: '/', description: 'API catalog' },
+      { method: 'GET', path: '/health', description: 'Service health check' },
+    ],
+  },
+  {
+    level: 'authenticated',
+    endpoints: [
+      { method: 'GET', path: '/api/auth/get-session', description: 'Session info' },
+      { method: 'GET', path: '/api/desks/status', description: 'WiFi2BLE connection metadata' },
+      { method: 'GET', path: '/api/desks', description: 'List desk twins/telemetry snapshot' },
+      { method: 'GET', path: '/api/desks/:deskId/metadata', description: 'Desk min/max bounds' },
+      { method: 'GET', path: '/api/desks/:deskId/commands', description: 'Latest desk command' },
+      {
+        method: 'POST',
+        path: '/api/desks/sync',
+        description: 'One-shot desk ingest from WiFi2BLE',
+      },
+      { method: 'GET', path: '/api/desks/:deskId', description: 'Single desk twin' },
+    ],
+  },
+  {
+    level: 'admin',
+    endpoints: [
+      {
+        method: 'PUT',
+        path: '/api/organizations',
+        description: 'Update org metadata/WiFi2BLE URL',
+      },
+      { method: 'POST', path: '/api/desks/:deskId/move', description: 'Issue move command' },
+      {
+        method: 'POST',
+        path: '/api/desks/:deskId/sync',
+        description: 'Refresh desk from simulator',
+      },
+    ],
+  },
+]
 
 const app = new Hono<ExtendedContext>()
   .use(logger())
@@ -19,6 +62,9 @@ const app = new Hono<ExtendedContext>()
       credentials: true,
     })
   )
+  .get('/', (c) => {
+    return c.json({ catalog: apiCatalog })
+  })
   .get('/health', (c) => {
     return c.json({ message: 'OK' })
   })
@@ -28,6 +74,7 @@ const app = new Hono<ExtendedContext>()
   .use(authMiddleware)
   .basePath('/api')
   .route('/organizations', organizationsRouter)
+  .route('/desks', desksRouter)
 
 export type BackendRouterType = typeof app
 

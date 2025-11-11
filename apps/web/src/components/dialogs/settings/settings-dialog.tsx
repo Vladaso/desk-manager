@@ -14,7 +14,6 @@ import { Building2, Users, Settings, Microchip } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Modals } from '@/lib/hooks/useModals'
 import { toast } from 'sonner'
-import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { MembersSection } from './members-section'
 import { OrganizationSection } from './organization-section'
@@ -23,11 +22,20 @@ import { DevicesSection } from './devices-section'
 
 export type SettingsDialogSection = 'members' | 'organization' | 'settings' | 'devices'
 
+type DeskStatusResponse = {
+  configured: boolean
+  wifiBleBoxUrl?: string | null
+  lastSyncedAt?: string | null
+  status?: string | null
+  polling?: boolean
+  deskCount?: number
+}
+
 export default function SettingsDialog() {
   const queryClient = useQueryClient()
   const { data: session } = authClient.useSession()
   const { open, startingSection, setOpen } = Modals.useSettingsDialog()
-  const [isSyncing, setIsSyncing] = useState(false)
+  const organizationId = session?.user.organization?.id ?? null
 
   const addDeviceForm = useForm<z.infer<typeof addDeviceSchema>>({
     resolver: zodResolver(addDeviceSchema),
@@ -40,6 +48,7 @@ export default function SettingsDialog() {
     resolver: zodResolver(updateOrganizationSchema),
     values: {
       wifiBleBoxUrl: session?.user.organization?.wifiBleBoxUrl || '',
+      pollIntervalSeconds: session?.user.organization?.pollIntervalSeconds ?? 5,
     },
   })
 
@@ -114,8 +123,13 @@ export default function SettingsDialog() {
 
   const { mutateAsync: updateOrganization } = useMutation({
     mutationFn: async (data: z.infer<typeof updateOrganizationSchema>) => {
+      const payload = {
+        ...data,
+        pollIntervalSeconds:
+          data.pollIntervalSeconds === undefined ? undefined : Number(data.pollIntervalSeconds),
+      }
       const response = await client.api.organizations.$put({
-        json: data,
+        json: payload,
       })
       if (!response.ok) {
         toast.error(await response.json().then((data) => data.message))
@@ -125,9 +139,48 @@ export default function SettingsDialog() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['organization', session?.user.organization?.id] })
+      if (organizationId) {
+        queryClient.invalidateQueries({ queryKey: ['deskStatus', organizationId] })
+      }
       toast.success('Organization updated successfully')
     },
   })
+
+  const { data: deskStatus } = useQuery<DeskStatusResponse>({
+    queryKey: ['deskStatus', organizationId],
+    queryFn: async () => {
+      const response = await client.api.desks.status.$get()
+      const result = await response.json()
+      if (!response.ok) {
+        throw new Error((result as { message?: string }).message ?? 'Failed to load desk status')
+      }
+      return result as DeskStatusResponse
+    },
+    enabled: open && !!organizationId,
+  })
+
+  const manualSyncMutation = useMutation({
+    mutationFn: async () => {
+      const response = await client.api.desks.sync.$post()
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        throw new Error((result as { message?: string }).message ?? 'Failed to sync desks')
+      }
+      return result
+    },
+    onSuccess: () => {
+      if (organizationId) {
+        queryClient.invalidateQueries({ queryKey: ['deskStatus', organizationId] })
+        queryClient.invalidateQueries({ queryKey: ['desks', organizationId] })
+      }
+      toast.success('Desk sync triggered')
+    },
+    onError: (error: unknown) => {
+      toast.error(error instanceof Error ? error.message : 'Failed to sync desks')
+    },
+  })
+
+  const isSyncing = manualSyncMutation.isPending
 
   const handleAddDevice = async (data: z.infer<typeof addDeviceSchema>) => {
     // TODO: Implement device API endpoint
@@ -137,16 +190,8 @@ export default function SettingsDialog() {
   }
 
   const handleManualSync = async () => {
-    setIsSyncing(true)
-    try {
-      // TODO: Implement sync API endpoint
-      await new Promise((resolve) => setTimeout(resolve, 2000)) // Simulate API call
-      toast.success('Sync completed successfully')
-    } catch {
-      toast.error('Failed to sync with WiFi2BLE box')
-    } finally {
-      setIsSyncing(false)
-    }
+    if (isSyncing) return
+    await manualSyncMutation.mutateAsync().catch(() => undefined)
   }
 
   const sidebarSections = [
@@ -272,6 +317,8 @@ export default function SettingsDialog() {
                   canManageMembers={canManageMembers}
                   updateOrganizationForm={updateOrganizationForm}
                   isSyncing={isSyncing}
+                  deskStatus={deskStatus}
+                  pollIntervalSeconds={session?.user.organization?.pollIntervalSeconds ?? 5}
                   onUpdateOrganization={async (data) => {
                     await updateOrganization(data)
                   }}
