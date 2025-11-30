@@ -9,6 +9,7 @@ type MoveCommandParams = {
   requestedByUserId?: string
   priority?: number
   idempotencyKey?: string
+  holdMs?: number
 }
 
 const PRIORITY_BY_SOURCE: Record<DeskCommandSource, number> = {
@@ -83,7 +84,10 @@ export class DeskService {
     }
 
     const now = new Date()
-    const holdWindowMs = HOLD_WINDOW_MS_BY_SOURCE[source] ?? 30_000
+    const holdWindowMs =
+      params.holdMs && params.holdMs > 0
+        ? Math.min(params.holdMs, 10 * 60_000) // cap at 10 minutes
+        : (HOLD_WINDOW_MS_BY_SOURCE[source] ?? 30_000)
     const desiredState: DeskDesiredState = {
       positionMm,
       source,

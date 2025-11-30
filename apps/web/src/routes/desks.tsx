@@ -259,6 +259,31 @@ function DesksPage() {
     },
   })
 
+  const bulkCleaningMutation = useMutation({
+    mutationFn: async (params: { positionMm: number }) => {
+      const response = await fetch(`${backendBaseUrl}/api/desks/cleaning/move-all`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ positionMm: params.positionMm }),
+      })
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        throw new Error((result as { message?: string }).message ?? 'Failed to trigger cleaning move')
+      }
+      return result
+    },
+    onSuccess: () => {
+      if (organizationId) {
+        queryClient.invalidateQueries({ queryKey: ['desks', organizationId] })
+      }
+      toast.success('Cleaning move dispatched')
+    },
+    onError: (error: unknown) => {
+      toast.error(error instanceof Error ? error.message : 'Failed to trigger cleaning move')
+    },
+  })
+
   const manualSyncMutation = useMutation({
     mutationFn: async () => {
       const response = await client.api.desks.sync.$post()
@@ -528,6 +553,50 @@ function DesksPage() {
     <div className="relative min-h-screen bg-muted/30">
       {settingsPanel}
       <div className="max-w-6xl mx-auto py-10 px-6 space-y-6">
+        {isCleaner && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-sm">Cleaning controls</CardTitle>
+            </CardHeader>
+            <CardContent className="flex flex-wrap gap-2 items-center">
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => bulkCleaningMutation.mutate({ positionMm: MIN_HEIGHT_DEFAULT })}
+                disabled={bulkCleaningMutation.isPending}
+              >
+                All to low ({MIN_HEIGHT_DEFAULT} mm)
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => bulkCleaningMutation.mutate({ positionMm: MAX_HEIGHT_DEFAULT })}
+                disabled={bulkCleaningMutation.isPending}
+              >
+                All to high ({MAX_HEIGHT_DEFAULT} mm)
+              </Button>
+              <div className="flex items-center gap-2">
+                <Input
+                  type="number"
+                  min={MIN_HEIGHT_DEFAULT}
+                  max={MAX_HEIGHT_DEFAULT}
+                  placeholder="Custom mm"
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      const target = Number((event.target as HTMLInputElement).value)
+                      if (!Number.isNaN(target)) {
+                        bulkCleaningMutation.mutate({ positionMm: target })
+                      }
+                    }
+                  }}
+                />
+                <span className="text-xs text-muted-foreground">
+                  Press Enter to apply to all desks
+                </span>
+              </div>
+            </CardContent>
+          </Card>
+        )}
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div>
             <h1 className="text-2xl font-semibold text-foreground">Desk Telemetry</h1>
@@ -749,8 +818,8 @@ function DesksPage() {
                                       <span>
                                         {schedule.executeAt
                                           ? `${new Date(schedule.executeAt).toLocaleString()}`
-                                          : `${schedule.timeOfDay ?? '—'}`}
-                                        {' '}→ {schedule.presetName}
+                                          : `${schedule.timeOfDay ?? '—'}`}{' '}
+                                        → {schedule.presetName}
                                       </span>
                                       <Button
                                         size="xs"

@@ -5,6 +5,8 @@ type CompletionOptions = {
   toleranceMm?: number
 }
 
+const MAX_COMMAND_AGE_MS = 5 * 60_000
+
 const normalizeDate = (input?: Date | string) => {
   if (!input) return undefined
   return input instanceof Date ? input : new Date(input)
@@ -32,6 +34,19 @@ export class CommandOrchestrator {
     const isStationary = Math.abs(shadow.reported.speedMms) < 1
     const holdUntil = normalizeDate(shadow.desired.holdUntil)
     const startedAt = normalizeDate(shadow.desired.startedAt ?? shadow.desired.requestedAt)
+
+    // Clear out very old commands to avoid perpetual “running” rows.
+    if (startedAt && Date.now() - startedAt.getTime() > MAX_COMMAND_AGE_MS) {
+      await this.store.updateCommandStatus(shadow.desired.commandId, 'failed', {
+        errorCode: 'stale_timeout',
+        errorMessage: 'Command stale; clearing desired state',
+      })
+      await this.store.setDesiredState(deskId, {
+        ...shadow.desired,
+        commandId: undefined,
+      })
+      return
+    }
 
     // Treat “close enough” as success even if speed is slightly non-zero to avoid perpetual “running”.
     if (distance <= tolerance && isStationary) {

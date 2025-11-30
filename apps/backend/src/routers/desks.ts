@@ -25,6 +25,7 @@ const moveDeskSchema = z.object({
   positionMm: z.number().int().min(500).max(1400),
   priority: z.number().int().min(1).max(1000).optional(),
   idempotencyKey: z.string().max(128).optional(),
+  holdSeconds: z.number().int().min(10).max(600).optional(),
 })
 
 const assignDeskSchema = z.object({
@@ -45,7 +46,10 @@ const presetSchema = z.object({
 
 const presetScheduleSchema = z.object({
   presetId: z.string().min(1),
-  timeOfDay: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
+  timeOfDay: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+    .optional(),
   executeAt: z.string().datetime().optional(),
   daysOfWeek: z.array(z.enum(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'])).optional(),
 })
@@ -265,7 +269,10 @@ export const desksRouter = new Hono<ExtendedContext>()
       return c.json({ message: 'Organization not found' }, 404)
     }
 
-    const service = createDeskService(organization.id, resolveWifiBleUrl(organization.wifiBleBoxUrl))
+    const service = createDeskService(
+      organization.id,
+      resolveWifiBleUrl(organization.wifiBleBoxUrl)
+    )
     const deskId = c.req.param('deskId')
     const twin = await service.syncDesk(deskId)
     return c.json(twin)
@@ -277,7 +284,10 @@ export const desksRouter = new Hono<ExtendedContext>()
       return c.json({ message: 'Organization not found' }, 404)
     }
 
-    const service = createDeskService(organization.id, resolveWifiBleUrl(organization.wifiBleBoxUrl))
+    const service = createDeskService(
+      organization.id,
+      resolveWifiBleUrl(organization.wifiBleBoxUrl)
+    )
     const desks = await service.syncAllDesks()
     await setOrganizationStatus(organization.id, 'connected', new Date())
     return c.json({ desks })
@@ -295,7 +305,7 @@ export const desksRouter = new Hono<ExtendedContext>()
         resolveWifiBleUrl(organization.wifiBleBoxUrl)
       )
       const deskId = c.req.param('deskId')
-      const { positionMm, priority, idempotencyKey } = c.req.valid('json')
+      const { positionMm, priority, idempotencyKey, holdSeconds } = c.req.valid('json')
 
       const dbDesk = await db.query.desk.findFirst({
         where: eq(desk.id, deskId),
@@ -311,6 +321,7 @@ export const desksRouter = new Hono<ExtendedContext>()
         requestedByUserId: user.id,
         priority,
         idempotencyKey,
+        holdMs: user.role === 'admin' ? holdSeconds && holdSeconds * 1000 : undefined,
       })
 
       return c.json(result)
@@ -327,16 +338,32 @@ export const desksRouter = new Hono<ExtendedContext>()
     }
 
     // Soft reset: clear desks and related state for this org
-    await db.execute(sql`DELETE FROM desk_preset_schedule USING desk WHERE desk_preset_schedule.desk_id = desk.id AND desk.organization_id = ${org.id}`)
-    await db.execute(sql`DELETE FROM desk_preset USING desk WHERE desk_preset.desk_id = desk.id AND desk.organization_id = ${org.id}`)
-    await db.execute(sql`DELETE FROM desk_assignment USING desk WHERE desk_assignment.desk_id = desk.id AND desk.organization_id = ${org.id}`)
-    await db.execute(sql`DELETE FROM desk_shadow USING desk WHERE desk_shadow.desk_id = desk.id AND desk.organization_id = ${org.id}`)
-    await db.execute(sql`DELETE FROM desk_state_timeseries USING desk WHERE desk_state_timeseries.desk_id = desk.id AND desk.organization_id = ${org.id}`)
-    await db.execute(sql`DELETE FROM desk_command USING desk WHERE desk_command.desk_id = desk.id AND desk.organization_id = ${org.id}`)
-    await db.execute(sql`DELETE FROM desk_event USING desk WHERE desk_event.desk_id = desk.id AND desk.organization_id = ${org.id}`)
+    await db.execute(
+      sql`DELETE FROM desk_preset_schedule USING desk WHERE desk_preset_schedule.desk_id = desk.id AND desk.organization_id = ${org.id}`
+    )
+    await db.execute(
+      sql`DELETE FROM desk_preset USING desk WHERE desk_preset.desk_id = desk.id AND desk.organization_id = ${org.id}`
+    )
+    await db.execute(
+      sql`DELETE FROM desk_assignment USING desk WHERE desk_assignment.desk_id = desk.id AND desk.organization_id = ${org.id}`
+    )
+    await db.execute(
+      sql`DELETE FROM desk_shadow USING desk WHERE desk_shadow.desk_id = desk.id AND desk.organization_id = ${org.id}`
+    )
+    await db.execute(
+      sql`DELETE FROM desk_state_timeseries USING desk WHERE desk_state_timeseries.desk_id = desk.id AND desk.organization_id = ${org.id}`
+    )
+    await db.execute(
+      sql`DELETE FROM desk_command USING desk WHERE desk_command.desk_id = desk.id AND desk.organization_id = ${org.id}`
+    )
+    await db.execute(
+      sql`DELETE FROM desk_event USING desk WHERE desk_event.desk_id = desk.id AND desk.organization_id = ${org.id}`
+    )
     await db.delete(desk).where(eq(desk.organizationId, org.id))
 
-    return c.json({ message: 'Organization desks reset. Trigger a sync to ingest current devices.' })
+    return c.json({
+      message: 'Organization desks reset. Trigger a sync to ingest current devices.',
+    })
   })
   .get('/:deskId/assignments', requiredRole('admin'), async (c) => {
     const user = c.get('user')
@@ -557,20 +584,12 @@ export const desksRouter = new Hono<ExtendedContext>()
       user.role === 'admin' || user.role === 'cleaner'
         ? rows
         : rows.filter((row) => !row.userId || row.userId === user.id)
-    const computeNextRun = (row: typeof rows[number]) => {
+    const computeNextRun = (row: (typeof rows)[number]) => {
       if (row.executeAt) return row.executeAt
       if (!row.timeOfDay) return null
       const [hh, mm] = row.timeOfDay.split(':').map((v) => Number(v))
       const now = new Date()
-      const next = new Date(
-        now.getFullYear(),
-        now.getMonth(),
-        now.getDate(),
-        hh,
-        mm,
-        0,
-        0
-      )
+      const next = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm, 0, 0)
       if (next.getTime() <= now.getTime()) {
         next.setDate(next.getDate() + 1)
       }
@@ -664,3 +683,43 @@ export const desksRouter = new Hono<ExtendedContext>()
     await db.delete(deskPresetSchedule).where(eq(deskPresetSchedule.id, scheduleId))
     return c.json({ message: 'Schedule removed' })
   })
+  // Cleaner/admin bulk move for cleaning mode
+  .post(
+    '/cleaning/move-all',
+    zValidator('json', moveDeskSchema.pick({ positionMm: true })),
+    async (c) => {
+      const user = c.get('user')
+      if (!(user.role === 'cleaner' || user.role === 'admin')) {
+        return c.json({ message: 'Forbidden' }, 403)
+      }
+      const organization = await getActiveOrganization(user.id)
+      if (!organization || !organization.wifiBleBoxUrl) {
+        return c.json({ message: 'Organization WiFi2BLE endpoint unavailable' }, 400)
+      }
+      const { positionMm } = c.req.valid('json')
+      const service = createDeskService(
+        organization.id,
+        resolveWifiBleUrl(organization.wifiBleBoxUrl)
+      )
+      const desks = await store.listTwinsByOrganization(organization.id)
+
+      const results = await Promise.all(
+        desks.map(async (d) => {
+          try {
+            await service.sendMoveCommand({
+              deskId: d.deskId,
+              positionMm,
+              source: 'cleaning',
+              requestedByUserId: user.id,
+            })
+            return { deskId: d.deskId, status: 'ok' as const }
+          } catch (error) {
+            const message = error instanceof Error ? error.message : 'Failed'
+            return { deskId: d.deskId, status: 'error' as const, message }
+          }
+        })
+      )
+
+      return c.json({ message: 'Bulk move dispatched', results })
+    }
+  )
