@@ -1,13 +1,15 @@
 import { randomUUID } from 'node:crypto'
-import { eq, sql } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 import { db } from '@/db/db'
 import {
   desk,
   deskCommand,
   deskEvent,
+  deskAssignment,
   deskMetadata,
   deskShadow,
   deskStateTimeseries,
+  user,
 } from '@/db/schema'
 import type { DeskDesiredState, DeskReportedState, DeskSnapshotResponse, DeskTwin } from './types'
 import { mapSnapshotToReportedState } from './mappers'
@@ -458,6 +460,30 @@ export class DeskTwinStore {
     )
 
     return commands.filter((row): row is (typeof commands)[number] => Boolean(row))
+  }
+
+  async listAssignmentsByDeskIds(deskIds: string[]) {
+    if (!deskIds.length) {
+      return []
+    }
+
+    return this.database
+      .select({
+        deskId: deskAssignment.deskId,
+        userId: deskAssignment.userId,
+        role: deskAssignment.role,
+        status: deskAssignment.status,
+        userName: user.name,
+        userEmail: user.email,
+      })
+      .from(deskAssignment)
+      .innerJoin(user, eq(deskAssignment.userId, user.id))
+      .where(
+        and(
+          inArray(deskAssignment.deskId, deskIds),
+          eq(deskAssignment.status, 'active')
+        )
+      )
   }
 
   async listLatestEvents(deskIds: string[]) {

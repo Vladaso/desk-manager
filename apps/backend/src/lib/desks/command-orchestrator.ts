@@ -5,6 +5,11 @@ type CompletionOptions = {
   toleranceMm?: number
 }
 
+const normalizeDate = (input?: Date | string) => {
+  if (!input) return undefined
+  return input instanceof Date ? input : new Date(input)
+}
+
 export class CommandOrchestrator {
   constructor(
     private readonly service: DeskService,
@@ -24,6 +29,8 @@ export class CommandOrchestrator {
     const tolerance = options.toleranceMm ?? 5
     const distance = Math.abs(shadow.reported.positionMm - shadow.desired.positionMm)
     const isStationary = Math.abs(shadow.reported.speedMms) === 0
+    const holdUntil = normalizeDate(shadow.desired.holdUntil)
+    const startedAt = normalizeDate(shadow.desired.startedAt ?? shadow.desired.requestedAt)
 
     if (distance <= tolerance && isStationary) {
       await this.store.updateCommandStatus(shadow.desired.commandId, 'succeeded')
@@ -40,19 +47,33 @@ export class CommandOrchestrator {
         errorCode: 'collision',
         errorMessage: 'Desk reported collision during movement',
       })
+      await this.store.setDesiredState(deskId, {
+        ...shadow.desired,
+        commandId: undefined,
+      })
       return
     }
 
-    const normalizeDate = (input?: Date | string) => {
-      if (!input) return undefined
-      return input instanceof Date ? input : new Date(input)
+    if (holdUntil && Date.now() > holdUntil.getTime()) {
+      await this.store.updateCommandStatus(shadow.desired.commandId, 'failed', {
+        errorCode: 'overridden_by_local',
+        errorMessage: 'Command hold window expired before reaching target',
+      })
+      await this.store.setDesiredState(deskId, {
+        ...shadow.desired,
+        commandId: undefined,
+      })
+      return
     }
 
-    const startedAt = normalizeDate(shadow.desired.startedAt ?? shadow.desired.requestedAt)
-    if (startedAt && Date.now() - startedAt.getTime() > 90_000) {
+    if (startedAt && Date.now() - startedAt.getTime() > 120_000) {
       await this.store.updateCommandStatus(shadow.desired.commandId, 'failed', {
         errorCode: 'timeout',
         errorMessage: 'Command timed out before reaching target',
+      })
+      await this.store.setDesiredState(deskId, {
+        ...shadow.desired,
+        commandId: undefined,
       })
       return
     }

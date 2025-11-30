@@ -10,6 +10,10 @@ import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { useState } from 'react'
 import { UserProfileMenu } from '@/components/home/user-profile-menu'
+import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { Input } from '@/components/ui/input'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Label } from '@/components/ui/label'
 
 const backendBaseUrl = (import.meta.env.VITE_BACKEND_URL as string) ?? ''
 
@@ -40,6 +44,7 @@ type DeskMetadata = {
 
 type DeskTwinResponse = {
   deskId: string
+  assignedTo?: Array<{ id: string; name: string; email?: string; role?: string }>
   reported: {
     positionMm: number
     speedMms: number
@@ -57,6 +62,8 @@ type DeskTwinResponse = {
     source: string
     priority: number
     requestedAt: string
+    commandId?: string
+    holdUntil?: string
   }
   version: number
   updatedAt: string
@@ -69,6 +76,13 @@ const EVENT_VALIDITY_MS = 10 * 60 * 1000
 
 type DeskListResponse = {
   desks: DeskTwinResponse[]
+}
+
+type OrganizationMember = {
+  id: string
+  name: string
+  email: string
+  role: string
 }
 
 type DeskStatusResponse = {
@@ -88,6 +102,8 @@ function DesksPage() {
   const { data: session } = authClient.useSession()
   const queryClient = useQueryClient()
   const [commandDrafts, setCommandDrafts] = useState<Record<string, string>>({})
+  const [assignModalDeskId, setAssignModalDeskId] = useState<string | null>(null)
+  const [assignUserInput, setAssignUserInput] = useState('')
   const organizationId = session?.user.organization?.id ?? null
 
   const MIN_HEIGHT_DEFAULT = 680
@@ -156,6 +172,19 @@ function DesksPage() {
     enabled: !!organizationId,
   })
 
+  const membersQuery = useQuery<OrganizationMember[]>({
+    queryKey: ['organizationMembers', organizationId],
+    queryFn: async () => {
+      const response = await client.api.organizations.members.$get()
+      const result = await response.json()
+      if (!response.ok) {
+        throw new Error((result as { message?: string }).message ?? 'Failed to load members')
+      }
+      return result as OrganizationMember[]
+    },
+    enabled: !!organizationId,
+  })
+
   const moveDeskMutation = useMutation({
     mutationFn: async (params: { deskId: string; positionMm: number }) => {
       const response = await fetch(
@@ -208,8 +237,81 @@ function DesksPage() {
     },
   })
 
+  const assignDeskMutation = useMutation({
+    mutationFn: async (params: { deskId: string; userId: string; role?: string }) => {
+      const response = await fetch(
+        `${backendBaseUrl}/api/desks/${encodeURIComponent(params.deskId)}/assign`,
+        {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId: params.userId, role: params.role }),
+        }
+      )
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        throw new Error((result as { message?: string }).message ?? 'Failed to assign user')
+      }
+      return result
+    },
+    onSuccess: () => {
+      if (organizationId) {
+        queryClient.invalidateQueries({ queryKey: ['desks', organizationId] })
+      }
+      toast.success('User assigned to desk')
+    },
+    onError: (error: unknown) => {
+      toast.error(error instanceof Error ? error.message : 'Failed to assign user')
+    },
+  })
+
+  const unassignDeskMutation = useMutation({
+    mutationFn: async (params: { deskId: string; userId: string }) => {
+      const response = await fetch(
+        `${backendBaseUrl}/api/desks/${encodeURIComponent(params.deskId)}/unassign`,
+        {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId: params.userId }),
+        }
+      )
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        throw new Error((result as { message?: string }).message ?? 'Failed to unassign user')
+      }
+      return result
+    },
+    onSuccess: () => {
+      if (organizationId) {
+        queryClient.invalidateQueries({ queryKey: ['desks', organizationId] })
+      }
+      toast.success('User removed from desk')
+    },
+    onError: (error: unknown) => {
+      toast.error(error instanceof Error ? error.message : 'Failed to unassign user')
+    },
+  })
+
   const status = deskStatusQuery.data
   const desks = desksQuery.data?.desks ?? []
+  const isAssignDialogOpen = Boolean(assignModalDeskId)
+  const selectedDesk = desks.find((desk) => desk.deskId === assignModalDeskId)
+  const selectedAssignments = selectedDesk?.assignedTo ?? []
+  const assignedUserIds = new Set(selectedAssignments.map((assignment) => assignment.id))
+  const filteredMembers = (membersQuery.data ?? []).filter((member) => {
+    const query = assignUserInput.trim().toLowerCase()
+    const matchesQuery =
+      !query ||
+      member.name.toLowerCase().includes(query) ||
+      member.email.toLowerCase().includes(query)
+    return matchesQuery && !assignedUserIds.has(member.id)
+  })
+
+  const closeAssignDialog = () => {
+    setAssignModalDeskId(null)
+    setAssignUserInput('')
+  }
 
   const lastSyncedText = status?.lastSyncedAt
     ? new Date(status.lastSyncedAt).toLocaleString()
@@ -331,6 +433,7 @@ function DesksPage() {
                       <th className="py-2 pr-4 font-medium">Desired</th>
                       <th className="py-2 pr-4 font-medium">Last error</th>
                       <th className="py-2 font-medium">Updated</th>
+                      <th className="py-2 font-medium">Assignment</th>
                       <th className="py-2 font-medium">Command</th>
                     </tr>
                   </thead>
@@ -350,7 +453,9 @@ function DesksPage() {
                       const lastError = reported.lastErrors?.[0]?.errorCode
                       const desiredText = desired?.positionMm
                         ? `${desired.positionMm} mm (${desired.source})`
-                        : '—'
+                        : '\u2014'
+                      const assignments = deskItem.assignedTo ?? []
+                      const isActiveCommand = Boolean(desired?.commandId)
                       const recentEvent =
                         deskItem.latestEvent &&
                         Date.now() - new Date(deskItem.latestEvent.occurredAt).getTime() <=
@@ -358,7 +463,13 @@ function DesksPage() {
                           ? deskItem.latestEvent
                           : undefined
                       return (
-                        <tr key={deskItem.deskId} className="border-t border-border/50">
+                        <tr
+                          key={deskItem.deskId}
+                          className={cn(
+                            'border-t border-border/50 transition-colors',
+                            isActiveCommand && 'border-amber-400 bg-amber-50/40'
+                          )}
+                        >
                           <td className="py-3 pr-4">
                             <div className="font-medium">{deskItem.deskId}</div>
                             <p className="text-xs text-muted-foreground">
@@ -386,11 +497,38 @@ function DesksPage() {
                             </span>
                           </td>
                           <td className="py-3 pr-4">{desiredText}</td>
-                          <td className="py-3 pr-4">{lastError ?? '—'}</td>
+                          <td className="py-3 pr-4">{lastError ?? '\u2014'}</td>
                           <td className="py-3 text-muted-foreground">
                             {deskItem.updatedAt
                               ? new Date(deskItem.updatedAt).toLocaleString()
-                              : '—'}
+                              : '\u2014'}
+                          </td>
+                          <td className="py-3 pr-4">
+                            <div className="flex items-center gap-2">
+                              <Avatar className="h-8 w-8">
+                                <AvatarFallback>
+                                  {assignments[0]?.name?.[0]?.toUpperCase() ?? '?'}
+                                </AvatarFallback>
+                              </Avatar>
+                              <div>
+                                <div className="text-sm font-medium">
+                                  {assignments[0]?.name ?? 'Unassigned'}
+                                </div>
+                                {assignments.length > 1 && (
+                                  <div className="text-[11px] text-muted-foreground">
+                                    +{assignments.length - 1} more
+                                  </div>
+                                )}
+                              </div>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="ml-auto"
+                                onClick={() => setAssignModalDeskId(deskItem.deskId)}
+                              >
+                                Assign
+                              </Button>
+                            </div>
                           </td>
                           <td className="py-3 min-w-[240px]">
                             <div className="flex flex-col gap-2">
@@ -464,6 +602,87 @@ function DesksPage() {
           </CardContent>
         </Card>
       </div>
+      <Dialog open={isAssignDialogOpen} onOpenChange={(open) => (!open ? closeAssignDialog() : null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Manage desk assignments</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div>
+              <p className="text-sm font-medium">Desk</p>
+              <p className="text-sm text-muted-foreground">{selectedDesk?.deskId ?? '—'}</p>
+            </div>
+            <div className="space-y-2">
+              <p className="text-sm font-medium">Current assignees</p>
+              {selectedAssignments.length === 0 && (
+                <p className="text-sm text-muted-foreground">No users assigned.</p>
+              )}
+              {selectedAssignments.map((assignment) => (
+                <div
+                  key={assignment.id}
+                  className="flex items-center justify-between rounded border border-border px-3 py-2 text-sm"
+                >
+                  <div>
+                    <div className="font-medium">{assignment.name}</div>
+                    <div className="text-xs text-muted-foreground">{assignment.email}</div>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={unassignDeskMutation.isPending}
+                    onClick={() =>
+                      assignModalDeskId &&
+                      unassignDeskMutation.mutate({ deskId: assignModalDeskId, userId: assignment.id })
+                    }
+                  >
+                    Remove
+                  </Button>
+                </div>
+              ))}
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="assign-user-search">Add user</Label>
+              <Input
+                id="assign-user-search"
+                placeholder="Search by name or email"
+                value={assignUserInput}
+                onChange={(event) => setAssignUserInput(event.target.value)}
+              />
+              <div className="max-h-48 space-y-1 overflow-y-auto">
+                {filteredMembers.length === 0 && (
+                  <p className="text-sm text-muted-foreground">No matching members.</p>
+                )}
+                {filteredMembers.map((member) => (
+                  <div
+                    key={member.id}
+                    className="flex items-center justify-between rounded border border-dashed border-border px-3 py-2 text-sm"
+                  >
+                    <div>
+                      <div className="font-medium">{member.name}</div>
+                      <div className="text-xs text-muted-foreground">{member.email}</div>
+                    </div>
+                    <Button
+                      size="sm"
+                      disabled={assignDeskMutation.isPending}
+                      onClick={() =>
+                        assignModalDeskId &&
+                        assignDeskMutation.mutate({ deskId: assignModalDeskId, userId: member.id })
+                      }
+                    >
+                      Assign
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={closeAssignDialog}>
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

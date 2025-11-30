@@ -37,20 +37,24 @@ export const deskMetadata = pgTable('desk_metadata', {
     .notNull(),
 })
 
-export const deskGeometry = pgTable('desk_geometry', {
-  deskId: text('desk_id')
-    .primaryKey()
-    .references(() => desk.id, { onDelete: 'cascade' }),
-  anchor: jsonb('anchor'), // { x, y, z }
-  rotation: jsonb('rotation'), // { yaw, pitch, roll }
-  size: jsonb('size'), // { width, depth, thickness }
-  legLayout: jsonb('leg_layout'),
-  meshRef: text('mesh_ref'),
-  updatedAt: timestamp('updated_at')
-    .defaultNow()
-    .$onUpdate(() => new Date())
-    .notNull(),
-})
+// NOTE: Desk geometry is currently not needed and is commented out
+// to keep the schema simple. If spatial positioning or 3D models are
+// introduced later, this table can be re-enabled.
+//
+// export const deskGeometry = pgTable('desk_geometry', {
+//   deskId: text('desk_id')
+//     .primaryKey()
+//     .references(() => desk.id, { onDelete: 'cascade' }),
+//   anchor: jsonb('anchor'), // { x, y, z }
+//   rotation: jsonb('rotation'), // { yaw, pitch, roll }
+//   size: jsonb('size'), // { width, depth, thickness }
+//   legLayout: jsonb('leg_layout'),
+//   meshRef: text('mesh_ref'),
+//   updatedAt: timestamp('updated_at')
+//     .defaultNow()
+//     .$onUpdate(() => new Date())
+//     .notNull(),
+// })
 
 export const deskShadow = pgTable('desk_shadow', {
   deskId: text('desk_id')

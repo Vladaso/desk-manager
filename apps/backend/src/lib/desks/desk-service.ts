@@ -1,4 +1,4 @@
-import type { DeskDesiredState, DeskTwin } from './types'
+import type { DeskCommandSource, DeskDesiredState, DeskTwin } from './types'
 import { WiFi2BleClient } from './wifi2ble-client'
 import { DeskTwinStore } from './twin-store'
 
@@ -9,6 +9,22 @@ type MoveCommandParams = {
   requestedByUserId?: string
   priority?: number
   idempotencyKey?: string
+}
+
+const PRIORITY_BY_SOURCE: Record<DeskCommandSource, number> = {
+  admin: 100,
+  cleaning: 90,
+  user: 70,
+  schedule: 50,
+  system: 30,
+}
+
+const HOLD_WINDOW_MS_BY_SOURCE: Record<DeskCommandSource, number> = {
+  admin: 60_000,
+  cleaning: 60_000,
+  user: 60_000,
+  schedule: 30_000,
+  system: 30_000,
 }
 
 export class DeskService {
@@ -48,20 +64,40 @@ export class DeskService {
 
   async sendMoveCommand(params: MoveCommandParams) {
     const { deskId, positionMm, source, requestedByUserId, priority, idempotencyKey } = params
+    const resolvedPriority = priority ?? PRIORITY_BY_SOURCE[source] ?? 50
+
+    // Basic arbitration: supersede lower/equal priority, reject if higher-priority command is active
+    const existingShadow = await this.store.getShadow(deskId)
+    const activeDesired = existingShadow?.desired
+    if (activeDesired?.commandId) {
+      const activePriority = activeDesired.priority ?? resolvedPriority
+      if (activePriority > resolvedPriority) {
+        throw new Error('Desk has an active higher-priority command')
+      }
+      // supersede the active command
+      await this.store.updateCommandStatus(activeDesired.commandId, 'canceled', {
+        errorCode: 'superseded',
+        errorMessage: 'Superseded by higher or equal priority command',
+      })
+    }
+
+    const now = new Date()
+    const holdWindowMs = HOLD_WINDOW_MS_BY_SOURCE[source] ?? 30_000
     const desiredState: DeskDesiredState = {
       positionMm,
       source,
-      priority: priority ?? 100,
-      requestedAt: new Date(),
+      priority: resolvedPriority,
+      requestedAt: now,
       idempotencyKey,
-      startedAt: new Date(),
+      startedAt: now,
+      holdUntil: new Date(now.getTime() + holdWindowMs),
     }
 
     const commandId = await this.store.createCommand({
       deskId,
       source,
       payload: { position_mm: positionMm },
-      priority,
+      priority: resolvedPriority,
       requestedByUserId,
       idempotencyKey,
     })

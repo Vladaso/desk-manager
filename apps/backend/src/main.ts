@@ -24,6 +24,7 @@ const apiCatalog = [
       { method: 'GET', path: '/api/desks', description: 'List desk twins/telemetry snapshot' },
       { method: 'GET', path: '/api/desks/:deskId/metadata', description: 'Desk min/max bounds' },
       { method: 'GET', path: '/api/desks/:deskId/commands', description: 'Latest desk command' },
+      { method: 'GET', path: '/api/desks/:deskId/assignments', description: 'Desk assignments' },
       {
         method: 'POST',
         path: '/api/desks/sync',
@@ -45,6 +46,16 @@ const apiCatalog = [
         method: 'POST',
         path: '/api/desks/:deskId/sync',
         description: 'Refresh desk from simulator',
+      },
+      {
+        method: 'POST',
+        path: '/api/desks/:deskId/assign',
+        description: 'Assign user to desk',
+      },
+      {
+        method: 'POST',
+        path: '/api/desks/:deskId/unassign',
+        description: 'Remove user from desk',
       },
     ],
   },

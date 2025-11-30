@@ -33,6 +33,7 @@ export interface DeskDesiredState {
   commandId?: string
   startedAt?: Date
   lastAssertAt?: Date
+  holdUntil?: Date
   metadata?: Record<string, unknown>
 }
 
