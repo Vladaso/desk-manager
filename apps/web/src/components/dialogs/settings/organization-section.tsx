@@ -13,10 +13,13 @@ import {
   FormLabel,
   FormMessage,
 } from '@/components/ui/form'
-import { Building2, Microchip, RefreshCw, Circle } from 'lucide-react'
+import { Building2, Microchip, Circle } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { getRoleIcon, getRoleBadgeVariant, capitalizeRole } from './utils'
 import type { updateOrganizationSchema } from '@desk-manager/shared'
+import { useMutation } from '@tanstack/react-query'
+import { client } from '@/lib/api/client'
+import { toast } from 'sonner'
 
 interface Organization {
   id: string
@@ -25,6 +28,8 @@ interface Organization {
   logo: string | null
   createdAt: Date
   metadata: string | null
+  wifiBleBoxUrl?: string | null
+  pollIntervalSeconds?: number | null
 }
 
 interface OrganizationSectionProps {
@@ -32,9 +37,6 @@ interface OrganizationSectionProps {
   userRole?: string
   canManageMembers: boolean
   updateOrganizationForm: UseFormReturn<z.infer<typeof updateOrganizationSchema>>
-  isSyncing: boolean
-  onUpdateOrganization: (data: z.infer<typeof updateOrganizationSchema>) => Promise<void>
-  onManualSync: () => Promise<void>
 }
 
 export function OrganizationSection({
@@ -42,10 +44,26 @@ export function OrganizationSection({
   userRole,
   canManageMembers,
   updateOrganizationForm,
-  isSyncing,
-  onUpdateOrganization,
-  onManualSync,
 }: OrganizationSectionProps) {
+  const { mutateAsync: updateOrganization } = useMutation({
+    mutationFn: async (data: z.infer<typeof updateOrganizationSchema>) => {
+      const payload = {
+        ...data,
+      }
+      const response = await client.api.organizations.$put({
+        json: payload,
+      })
+      if (!response.ok) {
+        toast.error(await response.json().then((data) => data.message))
+        return
+      }
+      return await response.json()
+    },
+    onSuccess: () => {
+      toast.success('Organization updated successfully')
+    },
+  })
+
   return (
     <div className="space-y-4 max-w-4xl">
       <div>
@@ -139,36 +157,15 @@ export function OrganizationSection({
                   <Circle
                     className={cn(
                       'h-2 w-2 fill-current',
-                      updateOrganizationForm.watch('wifiBleBoxUrl')
-                        ? 'text-green-500'
-                        : 'text-muted-foreground'
+                      organization?.wifiBleBoxUrl ? 'text-green-500' : 'text-red-500'
                     )}
                   />
                   <div>
                     <p className="text-sm font-medium">
-                      {updateOrganizationForm.watch('wifiBleBoxUrl')
-                        ? 'Connected'
-                        : 'Not Configured'}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      Last synced:{' '}
-                      {new Date().toLocaleDateString('en-US', {
-                        month: 'short',
-                        day: 'numeric',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
+                      {organization?.wifiBleBoxUrl ? 'Configured' : 'Not configured'}
                     </p>
                   </div>
                 </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={onManualSync}
-                  disabled={isSyncing || !updateOrganizationForm.watch('wifiBleBoxUrl')}
-                >
-                  <RefreshCw className={cn('h-4 w-4', isSyncing && 'animate-spin')} />
-                </Button>
               </div>
             </div>
 
@@ -176,7 +173,7 @@ export function OrganizationSection({
 
             <Form {...updateOrganizationForm}>
               <form
-                onSubmit={updateOrganizationForm.handleSubmit(onUpdateOrganization)}
+                onSubmit={updateOrganizationForm.handleSubmit((data) => updateOrganization(data))}
                 className="space-y-3"
               >
                 <FormField
@@ -192,9 +189,14 @@ export function OrganizationSection({
                     </FormItem>
                   )}
                 />
-                <Button type="submit" size="sm">
-                  Update URL
-                </Button>
+                <div className="flex items-center gap-2 mt-4">
+                  <Button type="submit" size="sm">
+                    Update URL
+                  </Button>
+                  <Button type="button" size="sm" variant="outline">
+                    Resync
+                  </Button>
+                </div>
               </form>
             </Form>
           </CardContent>

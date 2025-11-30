@@ -6,7 +6,6 @@ import type {
   DeskState,
   DeskUsage,
   DeskLastErrorsItem,
-  PutApiKeyDesksDeskIdCategoryBody,
 } from './wifi2ble-box-simulator'
 
 export interface Wifi2BleClientConfig {
@@ -34,7 +33,7 @@ export class Wifi2BleClient {
   constructor(config: Wifi2BleClientConfig) {
     this.apiKey = config.apiKey
     this.axiosInstance = axios.create({
-      baseURL: config.baseURL,
+      baseURL: `${config.baseURL}/api/v2`,
       timeout: config.timeout || 10000,
       headers: {
         'Content-Type': 'application/json',
@@ -142,26 +141,6 @@ export class Wifi2BleClient {
     const response = await this.axiosInstance.put<{ position_mm: number }>(
       `/${this.apiKey}/desks/${deskId}/state`,
       { position_mm },
-      options
-    )
-    return response.data
-  }
-
-  /**
-   * Update a specific category of a desk, such as setting a new `position_mm` in the `state` category.
-   * @param deskId - The ID of the desk
-   * @param category - The category to update (currently only 'state' is supported)
-   * @param data - The data to update
-   */
-  async updateDeskCategory(
-    deskId: string,
-    category: 'state',
-    data: PutApiKeyDesksDeskIdCategoryBody,
-    options?: AxiosRequestConfig
-  ): Promise<{ position_mm?: number }> {
-    const response = await this.axiosInstance.put<{ position_mm?: number }>(
-      `/${this.apiKey}/desks/${deskId}/${category}`,
-      data,
       options
     )
     return response.data

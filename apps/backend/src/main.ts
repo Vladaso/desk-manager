@@ -6,6 +6,8 @@ import { logger } from 'hono/logger'
 import type { ExtendedContext } from './types'
 import { authMiddleware } from './middleware/auth-middleware'
 import { organizationsRouter } from './routers/organizations'
+import { DeskPoller } from './lib/desks/poller'
+import { desksRouter } from './routers/desks'
 
 const app = new Hono<ExtendedContext>()
   .use(logger())
@@ -28,6 +30,7 @@ const app = new Hono<ExtendedContext>()
   .use(authMiddleware)
   .basePath('/api')
   .route('/organizations', organizationsRouter)
+  .route('/desks', desksRouter)
 
 export type BackendRouterType = typeof app
 
@@ -38,5 +41,13 @@ serve(
   },
   (info) => {
     console.log(`Server is running on http://localhost:${info.port}`)
+
+    const poller = new DeskPoller()
+    poller.start()
+
+    process.on('SIGINT', () => {
+      poller.stop()
+      process.exit(0)
+    })
   }
 )

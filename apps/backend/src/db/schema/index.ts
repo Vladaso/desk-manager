@@ -5,4 +5,8 @@ export * from './auth/verification'
 export * from './auth/organization'
 export * from './auth/member'
 export * from './auth/invitation'
+
+export * from './public/desk'
+export * from './public/deskPreset'
+
 export * from './schemas'

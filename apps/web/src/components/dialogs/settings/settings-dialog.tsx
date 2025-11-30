@@ -10,24 +10,23 @@ import { addDeviceSchema, type addMemberToOrganizationSchema } from '@desk-manag
 import { authClient } from '@/lib/auth/client'
 import { client } from '@/lib/api/client'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Building2, Users, Settings, Microchip } from 'lucide-react'
+import { Building2, Users, Settings, Microchip, Grid3x2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Modals } from '@/lib/hooks/useModals'
 import { toast } from 'sonner'
-import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { MembersSection } from './members-section'
 import { OrganizationSection } from './organization-section'
 import { ProfileSection } from './profile-section'
 import { DevicesSection } from './devices-section'
+import { DesksSection } from './desks-section'
 
-export type SettingsDialogSection = 'members' | 'organization' | 'settings' | 'devices'
+export type SettingsDialogSection = 'members' | 'organization' | 'settings' | 'devices' | 'desks'
 
 export default function SettingsDialog() {
   const queryClient = useQueryClient()
   const { data: session } = authClient.useSession()
   const { open, startingSection, setOpen } = Modals.useSettingsDialog()
-  const [isSyncing, setIsSyncing] = useState(false)
 
   const addDeviceForm = useForm<z.infer<typeof addDeviceSchema>>({
     resolver: zodResolver(addDeviceSchema),
@@ -112,41 +111,11 @@ export default function SettingsDialog() {
     },
   })
 
-  const { mutateAsync: updateOrganization } = useMutation({
-    mutationFn: async (data: z.infer<typeof updateOrganizationSchema>) => {
-      const response = await client.api.organizations.$put({
-        json: data,
-      })
-      if (!response.ok) {
-        toast.error(await response.json().then((data) => data.message))
-        return
-      }
-      return await response.json()
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['organization', session?.user.organization?.id] })
-      toast.success('Organization updated successfully')
-    },
-  })
-
   const handleAddDevice = async (data: z.infer<typeof addDeviceSchema>) => {
     // TODO: Implement device API endpoint
     console.log('Adding device:', data)
     addDeviceForm.reset()
     toast.success('Device registered successfully')
-  }
-
-  const handleManualSync = async () => {
-    setIsSyncing(true)
-    try {
-      // TODO: Implement sync API endpoint
-      await new Promise((resolve) => setTimeout(resolve, 2000)) // Simulate API call
-      toast.success('Sync completed successfully')
-    } catch {
-      toast.error('Failed to sync with WiFi2BLE box')
-    } finally {
-      setIsSyncing(false)
-    }
   }
 
   const sidebarSections = [
@@ -175,6 +144,12 @@ export default function SettingsDialog() {
           visible: !!session?.user.organization,
         },
         {
+          id: 'desks',
+          label: 'Desks',
+          icon: Grid3x2,
+          visible: !!session?.user.organization,
+        },
+        {
           id: 'devices',
           label: 'Devices',
           icon: Microchip,
@@ -196,7 +171,7 @@ export default function SettingsDialog() {
           p-0 gap-0 border-none shadow-none
         "
       >
-        <div className="flex h-full">
+        <div className="flex h-full max-h-[90vh]">
           {/* Sidebar */}
           <div className="w-56 border-r flex flex-col bg-muted/20 rounded-l-lg overflow-hidden">
             <DialogHeader className="px-3 py-3">
@@ -246,8 +221,8 @@ export default function SettingsDialog() {
           </div>
 
           {/* Content Area */}
-          <div className="flex-1 flex flex-col overflow-hidden">
-            <div className="flex-1 overflow-y-auto p-6">
+          <div className="flex-1 flex flex-col overflow-y-auto no-scrollbar">
+            <div className="flex-1 p-6">
               {startingSection === 'members' && (
                 <MembersSection
                   members={members}
@@ -265,21 +240,20 @@ export default function SettingsDialog() {
                 />
               )}
 
+              {startingSection === 'settings' && <ProfileSection user={session?.user} />}
+
               {startingSection === 'organization' && (
                 <OrganizationSection
                   organization={session?.user.organization}
                   userRole={session?.user.role}
                   canManageMembers={canManageMembers}
                   updateOrganizationForm={updateOrganizationForm}
-                  isSyncing={isSyncing}
-                  onUpdateOrganization={async (data) => {
-                    await updateOrganization(data)
-                  }}
-                  onManualSync={handleManualSync}
                 />
               )}
 
-              {startingSection === 'settings' && <ProfileSection user={session?.user} />}
+              {startingSection === 'desks' && (
+                <DesksSection organization={session?.user.organization} />
+              )}
 
               {startingSection === 'devices' && (
                 <DevicesSection

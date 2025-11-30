@@ -7,6 +7,9 @@ export const organization = authSchema.table('organization', {
   slug: text('slug').notNull().unique(),
   logo: text('logo'),
   wifiBleBoxUrl: text('wifi_ble_box_url'),
+  wifiBleLastSyncedAt: timestamp('wifi_ble_last_synced_at'),
   createdAt: timestamp('created_at').notNull(),
   metadata: text('metadata'),
 })
+
+export type Organization = typeof organization.$inferSelect
