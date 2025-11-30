@@ -161,7 +161,8 @@ export const deskPresetSchedule = pgTable('desk_preset_schedule', {
     .notNull()
     .references(() => deskPreset.id, { onDelete: 'cascade' }),
   userId: text('user_id').references(() => user.id, { onDelete: 'set null' }),
-  timeOfDay: text('time_of_day').notNull(),
+  timeOfDay: text('time_of_day'),
+  executeAt: timestamp('execute_at'),
   daysOfWeek: text('days_of_week'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at')

@@ -20,10 +20,11 @@ const PRIORITY_BY_SOURCE: Record<DeskCommandSource, number> = {
 }
 
 const HOLD_WINDOW_MS_BY_SOURCE: Record<DeskCommandSource, number> = {
-  admin: 60_000,
-  cleaning: 60_000,
-  user: 60_000,
-  schedule: 30_000,
+  // Give admin and cleaning commands a longer “lock” so simulator/user noise cannot override immediately.
+  admin: 180_000,
+  cleaning: 120_000,
+  user: 90_000,
+  schedule: 60_000,
   system: 30_000,
 }
 

@@ -28,7 +28,8 @@ const moveDeskSchema = z.object({
 })
 
 const assignDeskSchema = z.object({
-  userId: z.string().min(1),
+  userId: z.string().min(1).optional(),
+  email: z.string().email().optional(),
   role: z.string().min(1).max(64).optional(),
 })
 
@@ -44,7 +45,8 @@ const presetSchema = z.object({
 
 const presetScheduleSchema = z.object({
   presetId: z.string().min(1),
-  timeOfDay: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  timeOfDay: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
+  executeAt: z.string().datetime().optional(),
   daysOfWeek: z.array(z.enum(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'])).optional(),
 })
 
@@ -57,6 +59,11 @@ const createDeskService = (organizationId: string, wifiBleBoxUrl: string) => {
   }
   const client = new WiFi2BleClient(wifiBleBoxUrl, apiKey)
   return new DeskService(organizationId, client, store)
+}
+
+const resolveWifiBleUrl = (orgUrl?: string | null) => {
+  if (orgUrl) return orgUrl
+  return process.env.WIFI2BLE_BASE_URL || 'http://localhost:5000'
 }
 
 export const desksRouter = new Hono<ExtendedContext>()
@@ -172,7 +179,7 @@ export const desksRouter = new Hono<ExtendedContext>()
     const to = c.req.query('to') ? new Date(c.req.query('to') as string) : undefined
     const limit = Number(c.req.query('limit') ?? 120)
 
-    const rows = await db
+    const rowsDesc = await db
       .select({
         occurredAt: deskStateTimeseries.occurredAt,
         positionMm: deskStateTimeseries.positionMm,
@@ -187,10 +194,11 @@ export const desksRouter = new Hono<ExtendedContext>()
           to ? lte(deskStateTimeseries.occurredAt, to) : sql`true`
         )
       )
-      .orderBy(deskStateTimeseries.occurredAt)
+      // Fetch latest samples first to keep response bounded, then reverse for chronological display.
+      .orderBy(sql`${deskStateTimeseries.occurredAt} DESC`)
       .limit(Math.max(10, Math.min(limit, 500)))
 
-    return c.json({ series: rows })
+    return c.json({ series: rowsDesc.reverse() })
   })
   .get('/:deskId/metadata', async (c) => {
     const user = c.get('user')
@@ -253,11 +261,11 @@ export const desksRouter = new Hono<ExtendedContext>()
   .post('/:deskId/sync', async (c) => {
     const user = c.get('user')
     const organization = await getActiveOrganization(user.id)
-    if (!organization || !organization.wifiBleBoxUrl) {
-      return c.json({ message: 'Organization WiFi2BLE endpoint unavailable' }, 400)
+    if (!organization) {
+      return c.json({ message: 'Organization not found' }, 404)
     }
 
-    const service = createDeskService(organization.id, organization.wifiBleBoxUrl)
+    const service = createDeskService(organization.id, resolveWifiBleUrl(organization.wifiBleBoxUrl))
     const deskId = c.req.param('deskId')
     const twin = await service.syncDesk(deskId)
     return c.json(twin)
@@ -265,11 +273,11 @@ export const desksRouter = new Hono<ExtendedContext>()
   .post('/sync', async (c) => {
     const user = c.get('user')
     const organization = await getActiveOrganization(user.id)
-    if (!organization || !organization.wifiBleBoxUrl) {
-      return c.json({ message: 'Organization WiFi2BLE endpoint unavailable' }, 400)
+    if (!organization) {
+      return c.json({ message: 'Organization not found' }, 404)
     }
 
-    const service = createDeskService(organization.id, organization.wifiBleBoxUrl)
+    const service = createDeskService(organization.id, resolveWifiBleUrl(organization.wifiBleBoxUrl))
     const desks = await service.syncAllDesks()
     await setOrganizationStatus(organization.id, 'connected', new Date())
     return c.json({ desks })
@@ -281,20 +289,54 @@ export const desksRouter = new Hono<ExtendedContext>()
       return c.json({ message: 'Organization WiFi2BLE endpoint unavailable' }, 400)
     }
 
-    const service = createDeskService(organization.id, organization.wifiBleBoxUrl)
-    const deskId = c.req.param('deskId')
-    const { positionMm, priority, idempotencyKey } = c.req.valid('json')
+    try {
+      const service = createDeskService(
+        organization.id,
+        resolveWifiBleUrl(organization.wifiBleBoxUrl)
+      )
+      const deskId = c.req.param('deskId')
+      const { positionMm, priority, idempotencyKey } = c.req.valid('json')
 
-    const result = await service.sendMoveCommand({
-      deskId,
-      positionMm,
-      source: user.role === 'admin' ? 'admin' : 'user',
-      requestedByUserId: user.id,
-      priority,
-      idempotencyKey,
-    })
+      const dbDesk = await db.query.desk.findFirst({
+        where: eq(desk.id, deskId),
+      })
+      if (!dbDesk || dbDesk.organizationId !== organization.id) {
+        return c.json({ message: 'Desk not found' }, 404)
+      }
 
-    return c.json(result)
+      const result = await service.sendMoveCommand({
+        deskId,
+        positionMm,
+        source: user.role === 'admin' ? 'admin' : 'user',
+        requestedByUserId: user.id,
+        priority,
+        idempotencyKey,
+      })
+
+      return c.json(result)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to send command'
+      return c.json({ message }, 502)
+    }
+  })
+  .post('/debug/reset', requiredRole('admin'), async (c) => {
+    const user = c.get('user')
+    const org = await getActiveOrganization(user.id)
+    if (!org) {
+      return c.json({ message: 'Organization not found' }, 404)
+    }
+
+    // Soft reset: clear desks and related state for this org
+    await db.execute(sql`DELETE FROM desk_preset_schedule USING desk WHERE desk_preset_schedule.desk_id = desk.id AND desk.organization_id = ${org.id}`)
+    await db.execute(sql`DELETE FROM desk_preset USING desk WHERE desk_preset.desk_id = desk.id AND desk.organization_id = ${org.id}`)
+    await db.execute(sql`DELETE FROM desk_assignment USING desk WHERE desk_assignment.desk_id = desk.id AND desk.organization_id = ${org.id}`)
+    await db.execute(sql`DELETE FROM desk_shadow USING desk WHERE desk_shadow.desk_id = desk.id AND desk.organization_id = ${org.id}`)
+    await db.execute(sql`DELETE FROM desk_state_timeseries USING desk WHERE desk_state_timeseries.desk_id = desk.id AND desk.organization_id = ${org.id}`)
+    await db.execute(sql`DELETE FROM desk_command USING desk WHERE desk_command.desk_id = desk.id AND desk.organization_id = ${org.id}`)
+    await db.execute(sql`DELETE FROM desk_event USING desk WHERE desk_event.desk_id = desk.id AND desk.organization_id = ${org.id}`)
+    await db.delete(desk).where(eq(desk.organizationId, org.id))
+
+    return c.json({ message: 'Organization desks reset. Trigger a sync to ingest current devices.' })
   })
   .get('/:deskId/assignments', requiredRole('admin'), async (c) => {
     const user = c.get('user')
@@ -340,10 +382,18 @@ export const desksRouter = new Hono<ExtendedContext>()
         return c.json({ message: 'Desk not found' }, 404)
       }
 
-      const { userId, role } = c.req.valid('json')
-      const targetUser = await db.query.user.findFirst({
-        where: eq(userTable.id, userId),
-      })
+      const { userId, email, role } = c.req.valid('json')
+      let targetUser = null
+      if (userId) {
+        targetUser = await db.query.user.findFirst({
+          where: eq(userTable.id, userId),
+        })
+      }
+      if (!targetUser && email) {
+        targetUser = await db.query.user.findFirst({
+          where: eq(userTable.email, email),
+        })
+      }
       if (!targetUser) {
         return c.json({ message: 'User not found' }, 404)
       }
@@ -351,7 +401,7 @@ export const desksRouter = new Hono<ExtendedContext>()
       const existing = await db.query.deskAssignment.findFirst({
         where: and(
           eq(deskAssignment.deskId, deskId),
-          eq(deskAssignment.userId, userId),
+          eq(deskAssignment.userId, targetUser.id),
           eq(deskAssignment.status, 'active')
         ),
       })
@@ -364,7 +414,7 @@ export const desksRouter = new Hono<ExtendedContext>()
       await db.insert(deskAssignment).values({
         id: randomUUID(),
         deskId,
-        userId,
+        userId: targetUser.id,
         role: role ?? 'member',
         status: 'active',
         createdAt: now,
@@ -443,10 +493,8 @@ export const desksRouter = new Hono<ExtendedContext>()
 
     return c.json({ presets: filtered })
   })
-  .post(
-    '/:deskId/presets',
-    zValidator('json', presetSchema),
-    async (c) => {
+  .post('/:deskId/presets', zValidator('json', presetSchema), async (c) => {
+    try {
       const user = c.get('user')
       const organization = await getActiveOrganization(user.id)
       if (!organization) {
@@ -473,8 +521,11 @@ export const desksRouter = new Hono<ExtendedContext>()
       })
 
       return c.json({ message: 'Preset saved' })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to save preset'
+      return c.json({ message }, 500)
     }
-  )
+  })
   .get('/:deskId/preset-schedules', async (c) => {
     const user = c.get('user')
     const organization = await getActiveOrganization(user.id)
@@ -493,6 +544,7 @@ export const desksRouter = new Hono<ExtendedContext>()
         presetId: deskPresetSchedule.presetId,
         userId: deskPresetSchedule.userId,
         timeOfDay: deskPresetSchedule.timeOfDay,
+        executeAt: deskPresetSchedule.executeAt,
         daysOfWeek: deskPresetSchedule.daysOfWeek,
         presetName: deskPreset.name,
         heightMm: deskPreset.heightMm,
@@ -505,55 +557,79 @@ export const desksRouter = new Hono<ExtendedContext>()
       user.role === 'admin' || user.role === 'cleaner'
         ? rows
         : rows.filter((row) => !row.userId || row.userId === user.id)
-
-    return c.json({ schedules })
-  })
-  .post(
-    '/:deskId/preset-schedules',
-    zValidator('json', presetScheduleSchema),
-    async (c) => {
-      const user = c.get('user')
-      const organization = await getActiveOrganization(user.id)
-      if (!organization) {
-        return c.json({ message: 'Organization not found' }, 404)
-      }
-      const deskId = c.req.param('deskId')
-      const dbDesk = await db.query.desk.findFirst({ where: eq(desk.id, deskId) })
-      if (!dbDesk || dbDesk.organizationId !== organization.id) {
-        return c.json({ message: 'Desk not found' }, 404)
-      }
-
-      const { presetId, timeOfDay, daysOfWeek } = c.req.valid('json')
-      const preset = await db.query.deskPreset.findFirst({
-        where: eq(deskPreset.id, presetId),
-      })
-      if (!preset || preset.deskId !== deskId) {
-        return c.json({ message: 'Preset not found for desk' }, 404)
-      }
-
-      if (
-        !(user.role === 'admin' || user.role === 'cleaner') &&
-        preset.userId &&
-        preset.userId !== user.id
-      ) {
-        return c.json({ message: 'Forbidden' }, 403)
-      }
-
+    const computeNextRun = (row: typeof rows[number]) => {
+      if (row.executeAt) return row.executeAt
+      if (!row.timeOfDay) return null
+      const [hh, mm] = row.timeOfDay.split(':').map((v) => Number(v))
       const now = new Date()
-      await db.insert(deskPresetSchedule).values({
-        id: randomUUID(),
-        deskId,
-        presetId,
-        userId: user.role === 'admin' || user.role === 'cleaner' ? null : user.id,
-        timeOfDay,
-        daysOfWeek: daysOfWeek?.join(','),
-        createdAt: now,
-        updatedAt: now,
-      })
-
-      return c.json({ message: 'Schedule saved' })
+      const next = new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate(),
+        hh,
+        mm,
+        0,
+        0
+      )
+      if (next.getTime() <= now.getTime()) {
+        next.setDate(next.getDate() + 1)
+      }
+      return next
     }
-  )
+
+    return c.json({
+      schedules: schedules.map((s) => ({
+        ...s,
+        nextRunAt: computeNextRun(s),
+      })),
+    })
+  })
+  .post('/:deskId/preset-schedules', zValidator('json', presetScheduleSchema), async (c) => {
+    const user = c.get('user')
+    const organization = await getActiveOrganization(user.id)
+    if (!organization) {
+      return c.json({ message: 'Organization not found' }, 404)
+    }
+    const deskId = c.req.param('deskId')
+    const dbDesk = await db.query.desk.findFirst({ where: eq(desk.id, deskId) })
+    if (!dbDesk || dbDesk.organizationId !== organization.id) {
+      return c.json({ message: 'Desk not found' }, 404)
+    }
+
+    const { presetId, timeOfDay, daysOfWeek, executeAt } = c.req.valid('json')
+    if (!timeOfDay && !executeAt) {
+      return c.json({ message: 'Provide timeOfDay or executeAt' }, 400)
+    }
+    const preset = await db.query.deskPreset.findFirst({
+      where: eq(deskPreset.id, presetId),
+    })
+    if (!preset || preset.deskId !== deskId) {
+      return c.json({ message: 'Preset not found for desk' }, 404)
+    }
+
+    if (
+      !(user.role === 'admin' || user.role === 'cleaner') &&
+      preset.userId &&
+      preset.userId !== user.id
+    ) {
+      return c.json({ message: 'Forbidden' }, 403)
+    }
+
+    const now = new Date()
+    await db.insert(deskPresetSchedule).values({
+      id: randomUUID(),
+      deskId,
+      presetId,
+      userId: user.role === 'admin' || user.role === 'cleaner' ? null : user.id,
+      timeOfDay: timeOfDay ?? null,
+      executeAt: executeAt ? new Date(executeAt) : null,
+      daysOfWeek: daysOfWeek?.join(','),
+      createdAt: now,
+      updatedAt: now,
+    })
+
+    return c.json({ message: 'Schedule saved' })
+  })
   .delete('/:deskId/preset-schedules/:scheduleId', async (c) => {
     const user = c.get('user')
     const organization = await getActiveOrganization(user.id)

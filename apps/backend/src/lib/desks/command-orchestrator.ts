@@ -28,10 +28,12 @@ export class CommandOrchestrator {
 
     const tolerance = options.toleranceMm ?? 5
     const distance = Math.abs(shadow.reported.positionMm - shadow.desired.positionMm)
-    const isStationary = Math.abs(shadow.reported.speedMms) === 0
+    // Some devices report a tiny non-zero speed even when “parked”; accept a small threshold.
+    const isStationary = Math.abs(shadow.reported.speedMms) < 1
     const holdUntil = normalizeDate(shadow.desired.holdUntil)
     const startedAt = normalizeDate(shadow.desired.startedAt ?? shadow.desired.requestedAt)
 
+    // Treat “close enough” as success even if speed is slightly non-zero to avoid perpetual “running”.
     if (distance <= tolerance && isStationary) {
       await this.store.updateCommandStatus(shadow.desired.commandId, 'succeeded')
       await this.store.setDesiredState(deskId, {
@@ -54,7 +56,8 @@ export class CommandOrchestrator {
       return
     }
 
-    if (holdUntil && Date.now() > holdUntil.getTime()) {
+    // Only consider “overridden_by_local” if we are still away from target.
+    if (holdUntil && Date.now() > holdUntil.getTime() && distance > tolerance) {
       await this.store.updateCommandStatus(shadow.desired.commandId, 'failed', {
         errorCode: 'overridden_by_local',
         errorMessage: 'Command hold window expired before reaching target',

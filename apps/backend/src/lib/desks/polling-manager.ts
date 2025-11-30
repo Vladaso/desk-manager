@@ -44,6 +44,11 @@ const createService = (organizationId: string, wifiBleBoxUrl: string) => {
   return new DeskService(organizationId, client)
 }
 
+const resolveWifiBleUrl = (orgUrl?: string | null) => {
+  if (orgUrl) return orgUrl
+  return process.env.WIFI2BLE_BASE_URL || 'http://localhost:5000'
+}
+
 const startPoller = async (
   organizationId: string,
   wifiBleBoxUrl: string,
@@ -51,7 +56,7 @@ const startPoller = async (
 ) => {
   stopPoller(organizationId)
 
-  const service = createService(organizationId, wifiBleBoxUrl)
+  const service = createService(organizationId, resolveWifiBleUrl(wifiBleBoxUrl))
   const orchestrator = new CommandOrchestrator(service)
   const poller = new DeskPoller(service, {
     intervalMs: Math.max(1000, intervalSeconds * 1000),

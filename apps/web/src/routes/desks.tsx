@@ -85,7 +85,8 @@ type DeskListResponse = {
 }
 
 type OrganizationMember = {
-  id: string
+  id: string // member id
+  userId: string
   name: string
   email: string
   role: string
@@ -115,6 +116,7 @@ type DeskPresetSchedule = {
   presetName: string
   heightMm: number
   timeOfDay: string
+  executeAt?: string | null
   daysOfWeek?: string | null
 }
 
@@ -138,6 +140,7 @@ function DesksPage() {
   const [playbackDeskId, setPlaybackDeskId] = useState<string | null>(null)
   const [scheduleModalDeskId, setScheduleModalDeskId] = useState<string | null>(null)
   const [scheduleTime, setScheduleTime] = useState('09:00')
+  const [scheduleDateTime, setScheduleDateTime] = useState('')
   const [schedulePresetId, setSchedulePresetId] = useState<string>('')
   const organizationId = session?.user.organization?.id ?? null
   const role = session?.user.role
@@ -394,6 +397,7 @@ function DesksPage() {
     }
     setSchedulePresetId(presets[0].id)
     setScheduleTime('09:00')
+    setScheduleDateTime('')
     setScheduleModalDeskId(deskId)
   }
 
@@ -743,7 +747,10 @@ function DesksPage() {
                                       className="flex items-center justify-between rounded bg-muted px-2 py-1"
                                     >
                                       <span>
-                                        {schedule.timeOfDay} → {schedule.presetName}
+                                        {schedule.executeAt
+                                          ? `${new Date(schedule.executeAt).toLocaleString()}`
+                                          : `${schedule.timeOfDay ?? '—'}`}
+                                        {' '}→ {schedule.presetName}
                                       </span>
                                       <Button
                                         size="xs"
@@ -844,7 +851,11 @@ function DesksPage() {
                                           toast.success('Preset saved')
                                         })
                                         .catch((err) =>
-                                          toast.error(err instanceof Error ? err.message : 'Failed to save preset')
+                                          toast.error(
+                                            err instanceof Error
+                                              ? err.message
+                                              : 'Failed to save preset'
+                                          )
                                         )
                                     }}
                                   >
@@ -914,7 +925,7 @@ function DesksPage() {
             <div className="space-y-4">
               <div>
                 <p className="text-sm font-medium">Desk</p>
-                <p className="text-sm text-muted-foreground">{selectedDesk?.deskId ?? "—"}</p>
+                <p className="text-sm text-muted-foreground">{selectedDesk?.deskId ?? '—'}</p>
               </div>
               <div className="space-y-2">
                 <p className="text-sm font-medium">Current assignees</p>
@@ -973,7 +984,12 @@ function DesksPage() {
                         disabled={assignDeskMutation.isPending}
                         onClick={() =>
                           assignModalDeskId &&
-                          assignDeskMutation.mutate({ deskId: assignModalDeskId, userId: member.id })
+                          assignDeskMutation.mutate({
+                            deskId: assignModalDeskId,
+                            userId: member.userId,
+                            // include email for safety
+                            // email: member.email,
+                          })
                         }
                       >
                         Assign
@@ -1048,9 +1064,7 @@ function DesksPage() {
           </DialogHeader>
           <div className="space-y-4">
             <div>
-              <p className="text-sm text-muted-foreground">
-                Desk: {scheduleModalDeskId ?? '—'}
-              </p>
+              <p className="text-sm text-muted-foreground">Desk: {scheduleModalDeskId ?? '—'}</p>
             </div>
             <div className="space-y-2">
               <Label htmlFor="schedule-time">Time (HH:MM)</Label>
@@ -1060,6 +1074,18 @@ function DesksPage() {
                 value={scheduleTime}
                 onChange={(event) => setScheduleTime(event.target.value)}
               />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="schedule-datetime">One-time date & time</Label>
+              <Input
+                id="schedule-datetime"
+                type="datetime-local"
+                value={scheduleDateTime}
+                onChange={(event) => setScheduleDateTime(event.target.value)}
+              />
+              <p className="text-xs text-muted-foreground">
+                Provide either a daily time or a one-time date/time.
+              </p>
             </div>
             <div className="space-y-2">
               <Label htmlFor="schedule-preset">Preset</Label>
@@ -1091,7 +1117,8 @@ function DesksPage() {
                   .mutateAsync({
                     deskId: scheduleModalDeskId,
                     presetId: schedulePresetId,
-                    timeOfDay: scheduleTime,
+                    timeOfDay: scheduleDateTime ? undefined : scheduleTime,
+                    executeAt: scheduleDateTime || undefined,
                   })
                   .then(() => setScheduleModalDeskId(null))
                   .catch(() => undefined)
@@ -1106,7 +1133,3 @@ function DesksPage() {
     </div>
   )
 }
-
-
-
-
