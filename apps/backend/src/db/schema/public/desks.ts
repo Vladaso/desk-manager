@@ -152,6 +152,24 @@ export const deskPreset = pgTable('desk_preset', {
     .notNull(),
 })
 
+export const deskPresetSchedule = pgTable('desk_preset_schedule', {
+  id: text('id').primaryKey(),
+  deskId: text('desk_id')
+    .notNull()
+    .references(() => desk.id, { onDelete: 'cascade' }),
+  presetId: text('preset_id')
+    .notNull()
+    .references(() => deskPreset.id, { onDelete: 'cascade' }),
+  userId: text('user_id').references(() => user.id, { onDelete: 'set null' }),
+  timeOfDay: text('time_of_day').notNull(),
+  daysOfWeek: text('days_of_week'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at')
+    .defaultNow()
+    .$onUpdate(() => new Date())
+    .notNull(),
+})
+
 export type Desk = typeof desk.$inferSelect
 export type NewDesk = typeof desk.$inferInsert
 

@@ -25,6 +25,9 @@ const apiCatalog = [
       { method: 'GET', path: '/api/desks/:deskId/metadata', description: 'Desk min/max bounds' },
       { method: 'GET', path: '/api/desks/:deskId/commands', description: 'Latest desk command' },
       { method: 'GET', path: '/api/desks/:deskId/assignments', description: 'Desk assignments' },
+      { method: 'GET', path: '/api/desks/:deskId/series', description: 'Desk timeseries (recent slice)' },
+      { method: 'GET', path: '/api/desks/:deskId/presets', description: 'List desk presets' },
+      { method: 'GET', path: '/api/desks/:deskId/preset-schedules', description: 'List preset schedules' },
       {
         method: 'POST',
         path: '/api/desks/sync',
@@ -56,6 +59,21 @@ const apiCatalog = [
         method: 'POST',
         path: '/api/desks/:deskId/unassign',
         description: 'Remove user from desk',
+      },
+      {
+        method: 'POST',
+        path: '/api/desks/:deskId/presets',
+        description: 'Create preset for desk',
+      },
+      {
+        method: 'POST',
+        path: '/api/desks/:deskId/preset-schedules',
+        description: 'Create preset schedule for desk',
+      },
+      {
+        method: 'DELETE',
+        path: '/api/desks/:deskId/preset-schedules/:scheduleId',
+        description: 'Delete preset schedule',
       },
     ],
   },

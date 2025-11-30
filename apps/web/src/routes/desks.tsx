@@ -1,5 +1,5 @@
-import { createFileRoute } from '@tanstack/react-router'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+﻿import { createFileRoute } from '@tanstack/react-router'
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { authClient } from '@/lib/auth/client'
 import { client } from '@/lib/api/client'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -12,7 +12,13 @@ import { useState } from 'react'
 import { UserProfileMenu } from '@/components/home/user-profile-menu'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Input } from '@/components/ui/input'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 
 const backendBaseUrl = (import.meta.env.VITE_BACKEND_URL as string) ?? ''
@@ -94,6 +100,31 @@ type DeskStatusResponse = {
   deskCount?: number
 }
 
+type DeskPreset = {
+  id: string
+  deskId: string
+  userId?: string | null
+  name: string
+  heightMm: number
+  isDefault: boolean
+}
+
+type DeskPresetSchedule = {
+  id: string
+  presetId: string
+  presetName: string
+  heightMm: number
+  timeOfDay: string
+  daysOfWeek?: string | null
+}
+
+type DeskSeriesPoint = {
+  occurredAt: string
+  positionMm: number
+  status: string
+  isCollision: boolean
+}
+
 export const Route = createFileRoute('/desks')({
   component: DesksPage,
 })
@@ -104,7 +135,16 @@ function DesksPage() {
   const [commandDrafts, setCommandDrafts] = useState<Record<string, string>>({})
   const [assignModalDeskId, setAssignModalDeskId] = useState<string | null>(null)
   const [assignUserInput, setAssignUserInput] = useState('')
+  const [playbackDeskId, setPlaybackDeskId] = useState<string | null>(null)
+  const [scheduleModalDeskId, setScheduleModalDeskId] = useState<string | null>(null)
+  const [scheduleTime, setScheduleTime] = useState('09:00')
+  const [schedulePresetId, setSchedulePresetId] = useState<string>('')
   const organizationId = session?.user.organization?.id ?? null
+  const role = session?.user.role
+  const userId = session?.user.id
+  const isAdmin = role === 'admin'
+  const isCleaner = role === 'cleaner'
+  const isEmployee = !isAdmin && !isCleaner
 
   const MIN_HEIGHT_DEFAULT = 680
   const MAX_HEIGHT_DEFAULT = 1320
@@ -182,7 +222,7 @@ function DesksPage() {
       }
       return result as OrganizationMember[]
     },
-    enabled: !!organizationId,
+    enabled: isAdmin && !!organizationId,
   })
 
   const moveDeskMutation = useMutation({
@@ -293,10 +333,44 @@ function DesksPage() {
     },
   })
 
+  const playbackSeriesQuery = useQuery({
+    queryKey: ['series', playbackDeskId],
+    queryFn: async () => {
+      if (!playbackDeskId) return { series: [] as DeskSeriesPoint[] }
+      const response = await client.api.desks[':deskId'].series.$get({
+        param: { deskId: playbackDeskId },
+        query: { limit: '120' },
+      })
+      const result = await response.json()
+      if (!response.ok) {
+        throw new Error((result as { message?: string }).message ?? 'Failed to load series')
+      }
+      return result as { series: DeskSeriesPoint[] }
+    },
+    enabled: Boolean(playbackDeskId),
+  })
+
   const status = deskStatusQuery.data
   const desks = desksQuery.data?.desks ?? []
-  const isAssignDialogOpen = Boolean(assignModalDeskId)
-  const selectedDesk = desks.find((desk) => desk.deskId === assignModalDeskId)
+  // role-aware filtering and ordering
+  let desksForView = desks
+  if (isEmployee && userId) {
+    desksForView = desksForView.filter((desk) =>
+      (desk.assignedTo ?? []).some((assignment) => assignment.id === userId)
+    )
+  }
+  desksForView = [...desksForView].sort((a, b) => {
+    const aActive = Boolean(a.desired?.commandId)
+    const bActive = Boolean(b.desired?.commandId)
+    if (aActive !== bActive) return aActive ? -1 : 1
+    const aAssigned = (a.assignedTo?.length ?? 0) > 0
+    const bAssigned = (b.assignedTo?.length ?? 0) > 0
+    if (aAssigned !== bAssigned) return aAssigned ? -1 : 1
+    return a.deskId.localeCompare(b.deskId)
+  })
+
+  const isAssignDialogOpen = isAdmin && Boolean(assignModalDeskId)
+  const selectedDesk = desksForView.find((desk) => desk.deskId === assignModalDeskId)
   const selectedAssignments = selectedDesk?.assignedTo ?? []
   const assignedUserIds = new Set(selectedAssignments.map((assignment) => assignment.id))
   const filteredMembers = (membersQuery.data ?? []).filter((member) => {
@@ -312,6 +386,118 @@ function DesksPage() {
     setAssignModalDeskId(null)
     setAssignUserInput('')
   }
+
+  const openScheduleDialog = (deskId: string, presets: DeskPreset[]) => {
+    if (!presets.length) {
+      toast.error('Create a preset first')
+      return
+    }
+    setSchedulePresetId(presets[0].id)
+    setScheduleTime('09:00')
+    setScheduleModalDeskId(deskId)
+  }
+
+  // Prepare preset queries per desk (admin/employee only)
+  const presetQueries = useQueries({
+    queries: desksForView.map((deskItem) => ({
+      queryKey: ['deskPresets', deskItem.deskId],
+      queryFn: async () => {
+        const response = await client.api.desks[':deskId'].presets.$get({
+          param: { deskId: deskItem.deskId },
+        })
+        const result = await response.json()
+        if (!response.ok) {
+          throw new Error((result as { message?: string }).message ?? 'Failed to load presets')
+        }
+        return result as { presets: DeskPreset[] }
+      },
+      enabled: (isAdmin || isEmployee) && !!organizationId,
+    })),
+  })
+  const presetMap = new Map<string, DeskPreset[]>()
+  presetQueries.forEach((query, index) => {
+    const deskId = desksForView[index]?.deskId
+    if (deskId) {
+      presetMap.set(deskId, (query.data?.presets ?? []) as DeskPreset[])
+    }
+  })
+
+  const createScheduleMutation = useMutation({
+    mutationFn: async (params: { deskId: string; presetId: string; timeOfDay: string }) => {
+      const response = await fetch(
+        `${backendBaseUrl}/api/desks/${encodeURIComponent(params.deskId)}/preset-schedules`,
+        {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            presetId: params.presetId,
+            timeOfDay: params.timeOfDay,
+          }),
+        }
+      )
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        throw new Error((result as { message?: string }).message ?? 'Failed to create schedule')
+      }
+      return result
+    },
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['deskSchedules', variables.deskId] })
+      toast.success('Schedule saved')
+    },
+    onError: (error: unknown) => {
+      toast.error(error instanceof Error ? error.message : 'Failed to save schedule')
+    },
+  })
+
+  const deleteScheduleMutation = useMutation({
+    mutationFn: async (params: { deskId: string; scheduleId: string }) => {
+      const response = await fetch(
+        `${backendBaseUrl}/api/desks/${encodeURIComponent(params.deskId)}/preset-schedules/${encodeURIComponent(params.scheduleId)}`,
+        {
+          method: 'DELETE',
+          credentials: 'include',
+        }
+      )
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        throw new Error((result as { message?: string }).message ?? 'Failed to delete schedule')
+      }
+      return result
+    },
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['deskSchedules', variables.deskId] })
+      toast.success('Schedule removed')
+    },
+    onError: (error: unknown) => {
+      toast.error(error instanceof Error ? error.message : 'Failed to delete schedule')
+    },
+  })
+
+  const scheduleQueries = useQueries({
+    queries: desksForView.map((deskItem) => ({
+      queryKey: ['deskSchedules', deskItem.deskId],
+      queryFn: async () => {
+        const response = await client.api.desks[':deskId']['preset-schedules'].$get({
+          param: { deskId: deskItem.deskId },
+        })
+        const result = await response.json()
+        if (!response.ok) {
+          throw new Error((result as { message?: string }).message ?? 'Failed to load schedules')
+        }
+        return result as { schedules: DeskPresetSchedule[] }
+      },
+      enabled: (isAdmin || isEmployee) && !!organizationId,
+    })),
+  })
+  const scheduleMap = new Map<string, DeskPresetSchedule[]>()
+  scheduleQueries.forEach((query, index) => {
+    const deskId = desksForView[index]?.deskId
+    if (deskId) {
+      scheduleMap.set(deskId, (query.data?.schedules ?? []) as DeskPresetSchedule[])
+    }
+  })
 
   const lastSyncedText = status?.lastSyncedAt
     ? new Date(status.lastSyncedAt).toLocaleString()
@@ -415,13 +601,13 @@ function DesksPage() {
               </div>
             )}
 
-            {canSync && desks.length === 0 && (
+            {canSync && desksForView.length === 0 && (
               <div className="text-sm text-muted-foreground">
-                No desks have been synced yet. Trigger a sync to fetch them from the simulator.
+                No desks to show. Trigger a sync, or ensure desks are assigned to you.
               </div>
             )}
 
-            {desks.length > 0 && (
+            {desksForView.length > 0 && (
               <div className="overflow-x-auto">
                 <table className="min-w-full text-sm">
                   <thead>
@@ -433,12 +619,12 @@ function DesksPage() {
                       <th className="py-2 pr-4 font-medium">Desired</th>
                       <th className="py-2 pr-4 font-medium">Last error</th>
                       <th className="py-2 font-medium">Updated</th>
-                      <th className="py-2 font-medium">Assignment</th>
+                      {isAdmin && <th className="py-2 font-medium">Assignment</th>}
                       <th className="py-2 font-medium">Command</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {desks.map((deskItem) => {
+                    {desksForView.map((deskItem) => {
                       const { reported, desired } = deskItem
                       const metadata = deskItem.metadata
                       const minHeight = metadata?.minHeightMm ?? MIN_HEIGHT_DEFAULT
@@ -462,6 +648,8 @@ function DesksPage() {
                           EVENT_VALIDITY_MS
                           ? deskItem.latestEvent
                           : undefined
+                      const presets = presetMap.get(deskItem.deskId) ?? []
+                      const schedules = scheduleMap.get(deskItem.deskId) ?? []
                       return (
                         <tr
                           key={deskItem.deskId}
@@ -503,35 +691,95 @@ function DesksPage() {
                               ? new Date(deskItem.updatedAt).toLocaleString()
                               : '\u2014'}
                           </td>
-                          <td className="py-3 pr-4">
-                            <div className="flex items-center gap-2">
-                              <Avatar className="h-8 w-8">
-                                <AvatarFallback>
-                                  {assignments[0]?.name?.[0]?.toUpperCase() ?? '?'}
-                                </AvatarFallback>
-                              </Avatar>
-                              <div>
-                                <div className="text-sm font-medium">
-                                  {assignments[0]?.name ?? 'Unassigned'}
-                                </div>
-                                {assignments.length > 1 && (
-                                  <div className="text-[11px] text-muted-foreground">
-                                    +{assignments.length - 1} more
+                          {isAdmin && (
+                            <td className="py-3 pr-4">
+                              <div className="flex items-center gap-2">
+                                <Avatar className="h-8 w-8">
+                                  <AvatarFallback>
+                                    {assignments[0]?.name?.[0]?.toUpperCase() ?? '?'}
+                                  </AvatarFallback>
+                                </Avatar>
+                                <div>
+                                  <div className="text-sm font-medium">
+                                    {assignments[0]?.name ?? 'Unassigned'}
                                   </div>
-                                )}
+                                  {assignments.length > 1 && (
+                                    <div className="text-[11px] text-muted-foreground">
+                                      +{assignments.length - 1} more
+                                    </div>
+                                  )}
+                                </div>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="ml-auto"
+                                  onClick={() => setAssignModalDeskId(deskItem.deskId)}
+                                >
+                                  Assign
+                                </Button>
                               </div>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                className="ml-auto"
-                                onClick={() => setAssignModalDeskId(deskItem.deskId)}
-                              >
-                                Assign
-                              </Button>
-                            </div>
-                          </td>
+                            </td>
+                          )}
                           <td className="py-3 min-w-[240px]">
                             <div className="flex flex-col gap-2">
+                              {(isAdmin || isEmployee) && (
+                                <div className="rounded border border-dashed border-border p-2 text-xs space-y-1">
+                                  <div className="flex items-center justify-between font-medium">
+                                    <span>Schedules</span>
+                                    <Button
+                                      size="xs"
+                                      variant="ghost"
+                                      onClick={() => openScheduleDialog(deskItem.deskId, presets)}
+                                    >
+                                      Add
+                                    </Button>
+                                  </div>
+                                  {schedules.length === 0 && (
+                                    <p className="text-muted-foreground">No schedules</p>
+                                  )}
+                                  {schedules.map((schedule) => (
+                                    <div
+                                      key={schedule.id}
+                                      className="flex items-center justify-between rounded bg-muted px-2 py-1"
+                                    >
+                                      <span>
+                                        {schedule.timeOfDay} → {schedule.presetName}
+                                      </span>
+                                      <Button
+                                        size="xs"
+                                        variant="ghost"
+                                        onClick={() =>
+                                          deleteScheduleMutation.mutate({
+                                            deskId: deskItem.deskId,
+                                            scheduleId: schedule.id,
+                                          })
+                                        }
+                                      >
+                                        Remove
+                                      </Button>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                              {(isAdmin || isEmployee) && presets.length > 0 && (
+                                <div className="flex flex-wrap gap-1">
+                                  {presets.map((preset) => (
+                                    <Button
+                                      key={preset.id}
+                                      size="xs"
+                                      variant="outline"
+                                      onClick={() =>
+                                        moveDeskMutation.mutate({
+                                          deskId: deskItem.deskId,
+                                          positionMm: preset.heightMm,
+                                        })
+                                      }
+                                    >
+                                      {preset.name} ({preset.heightMm} mm)
+                                    </Button>
+                                  ))}
+                                </div>
+                              )}
                               <div className="flex flex-wrap gap-2">
                                 <input
                                   type="number"
@@ -558,6 +806,58 @@ function DesksPage() {
                                 >
                                   Apply
                                 </Button>
+                                {(isAdmin || isEmployee) && (
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => {
+                                      const presetName = window.prompt(
+                                        'Preset name',
+                                        `Preset ${Math.round(reported.positionMm)}`
+                                      )
+                                      if (!presetName) return
+                                      const height = reported.positionMm
+                                      fetch(
+                                        `${backendBaseUrl}/api/desks/${encodeURIComponent(deskItem.deskId)}/presets`,
+                                        {
+                                          method: 'POST',
+                                          credentials: 'include',
+                                          headers: { 'Content-Type': 'application/json' },
+                                          body: JSON.stringify({
+                                            name: presetName,
+                                            heightMm: height,
+                                            isDefault: false,
+                                          }),
+                                        }
+                                      )
+                                        .then(async (res) => {
+                                          if (!res.ok) {
+                                            const body = await res.json().catch(() => ({}))
+                                            throw new Error(
+                                              (body as { message?: string }).message ??
+                                                'Failed to save preset'
+                                            )
+                                          }
+                                          queryClient.invalidateQueries({
+                                            queryKey: ['deskPresets', deskItem.deskId],
+                                          })
+                                          toast.success('Preset saved')
+                                        })
+                                        .catch((err) =>
+                                          toast.error(err instanceof Error ? err.message : 'Failed to save preset')
+                                        )
+                                    }}
+                                  >
+                                    Save preset
+                                  </Button>
+                                )}
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => setPlaybackDeskId(deskItem.deskId)}
+                                >
+                                  Playback
+                                </Button>
                               </div>
                               <div className="text-xs text-muted-foreground">
                                 Latest command:{' '}
@@ -578,7 +878,7 @@ function DesksPage() {
                                 <div className="flex items-center gap-2 text-xs text-destructive">
                                   <AlertTriangle className="h-3 w-3 text-destructive" />
                                   <span>
-                                    {recentEvent.type} ·{' '}
+                                    {recentEvent.type} Â·{' '}
                                     {new Date(recentEvent.occurredAt).toLocaleTimeString()}
                                   </span>
                                   <Button
@@ -602,83 +902,203 @@ function DesksPage() {
           </CardContent>
         </Card>
       </div>
-      <Dialog open={isAssignDialogOpen} onOpenChange={(open) => (!open ? closeAssignDialog() : null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Manage desk assignments</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div>
-              <p className="text-sm font-medium">Desk</p>
-              <p className="text-sm text-muted-foreground">{selectedDesk?.deskId ?? '—'}</p>
-            </div>
-            <div className="space-y-2">
-              <p className="text-sm font-medium">Current assignees</p>
-              {selectedAssignments.length === 0 && (
-                <p className="text-sm text-muted-foreground">No users assigned.</p>
-              )}
-              {selectedAssignments.map((assignment) => (
-                <div
-                  key={assignment.id}
-                  className="flex items-center justify-between rounded border border-border px-3 py-2 text-sm"
-                >
-                  <div>
-                    <div className="font-medium">{assignment.name}</div>
-                    <div className="text-xs text-muted-foreground">{assignment.email}</div>
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={unassignDeskMutation.isPending}
-                    onClick={() =>
-                      assignModalDeskId &&
-                      unassignDeskMutation.mutate({ deskId: assignModalDeskId, userId: assignment.id })
-                    }
-                  >
-                    Remove
-                  </Button>
-                </div>
-              ))}
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="assign-user-search">Add user</Label>
-              <Input
-                id="assign-user-search"
-                placeholder="Search by name or email"
-                value={assignUserInput}
-                onChange={(event) => setAssignUserInput(event.target.value)}
-              />
-              <div className="max-h-48 space-y-1 overflow-y-auto">
-                {filteredMembers.length === 0 && (
-                  <p className="text-sm text-muted-foreground">No matching members.</p>
+      {isAdmin && (
+        <Dialog
+          open={isAssignDialogOpen}
+          onOpenChange={(open) => (!open ? closeAssignDialog() : null)}
+        >
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Manage desk assignments</DialogTitle>
+            </DialogHeader>
+            <div className="space-y-4">
+              <div>
+                <p className="text-sm font-medium">Desk</p>
+                <p className="text-sm text-muted-foreground">{selectedDesk?.deskId ?? "—"}</p>
+              </div>
+              <div className="space-y-2">
+                <p className="text-sm font-medium">Current assignees</p>
+                {selectedAssignments.length === 0 && (
+                  <p className="text-sm text-muted-foreground">No users assigned.</p>
                 )}
-                {filteredMembers.map((member) => (
+                {selectedAssignments.map((assignment) => (
                   <div
-                    key={member.id}
-                    className="flex items-center justify-between rounded border border-dashed border-border px-3 py-2 text-sm"
+                    key={assignment.id}
+                    className="flex items-center justify-between rounded border border-border px-3 py-2 text-sm"
                   >
                     <div>
-                      <div className="font-medium">{member.name}</div>
-                      <div className="text-xs text-muted-foreground">{member.email}</div>
+                      <div className="font-medium">{assignment.name}</div>
+                      <div className="text-xs text-muted-foreground">{assignment.email}</div>
                     </div>
                     <Button
                       size="sm"
-                      disabled={assignDeskMutation.isPending}
+                      variant="ghost"
+                      disabled={unassignDeskMutation.isPending}
                       onClick={() =>
                         assignModalDeskId &&
-                        assignDeskMutation.mutate({ deskId: assignModalDeskId, userId: member.id })
+                        unassignDeskMutation.mutate({
+                          deskId: assignModalDeskId,
+                          userId: assignment.id,
+                        })
                       }
                     >
-                      Assign
+                      Remove
                     </Button>
                   </div>
                 ))}
               </div>
+              <div className="space-y-2">
+                <Label htmlFor="assign-user-search">Add user</Label>
+                <Input
+                  id="assign-user-search"
+                  placeholder="Search by name or email"
+                  value={assignUserInput}
+                  onChange={(event) => setAssignUserInput(event.target.value)}
+                />
+                <div className="max-h-48 space-y-1 overflow-y-auto">
+                  {filteredMembers.length === 0 && (
+                    <p className="text-sm text-muted-foreground">No matching members.</p>
+                  )}
+                  {filteredMembers.map((member) => (
+                    <div
+                      key={member.id}
+                      className="flex items-center justify-between rounded border border-dashed border-border px-3 py-2 text-sm"
+                    >
+                      <div>
+                        <div className="font-medium">{member.name}</div>
+                        <div className="text-xs text-muted-foreground">{member.email}</div>
+                      </div>
+                      <Button
+                        size="sm"
+                        disabled={assignDeskMutation.isPending}
+                        onClick={() =>
+                          assignModalDeskId &&
+                          assignDeskMutation.mutate({ deskId: assignModalDeskId, userId: member.id })
+                        }
+                      >
+                        Assign
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={closeAssignDialog}>
+                Close
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
+      <Dialog
+        open={Boolean(playbackDeskId)}
+        onOpenChange={(open) => (!open ? setPlaybackDeskId(null) : null)}
+      >
+        <DialogContent className="max-h-[480px] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Playback preview</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-2">
+            <p className="text-sm text-muted-foreground">Desk: {playbackDeskId ?? '—'}</p>
+            {playbackSeriesQuery.isLoading && (
+              <p className="text-sm text-muted-foreground">Loading…</p>
+            )}
+            {playbackSeriesQuery.data?.series && playbackSeriesQuery.data.series.length === 0 && (
+              <p className="text-sm text-muted-foreground">No samples available.</p>
+            )}
+            {playbackSeriesQuery.data?.series && playbackSeriesQuery.data.series.length > 0 && (
+              <div className="space-y-1">
+                {playbackSeriesQuery.data.series.map((point) => {
+                  const pct = Math.max(0, Math.min(100, ((point.positionMm - 500) / 900) * 100))
+                  return (
+                    <div key={point.occurredAt} className="flex items-center gap-2 text-xs">
+                      <div className="w-28 text-muted-foreground">
+                        {new Date(point.occurredAt).toLocaleTimeString()}
+                      </div>
+                      <div className="flex-1 h-2 rounded-full bg-slate-200 relative overflow-hidden">
+                        <div
+                          className="h-full bg-slate-900"
+                          style={{ width: `${pct}%` }}
+                          title={`${point.positionMm} mm`}
+                        />
+                      </div>
+                      <span className="w-16 text-right">{point.positionMm} mm</span>
+                      {point.isCollision && <span className="text-destructive">Collision</span>}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPlaybackDeskId(null)}>
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={Boolean(scheduleModalDeskId)}
+        onOpenChange={(open) => (!open ? setScheduleModalDeskId(null) : null)}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Schedule preset</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div>
+              <p className="text-sm text-muted-foreground">
+                Desk: {scheduleModalDeskId ?? '—'}
+              </p>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="schedule-time">Time (HH:MM)</Label>
+              <Input
+                id="schedule-time"
+                type="time"
+                value={scheduleTime}
+                onChange={(event) => setScheduleTime(event.target.value)}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="schedule-preset">Preset</Label>
+              <select
+                id="schedule-preset"
+                className="w-full rounded border border-border bg-background px-2 py-1 text-sm"
+                value={schedulePresetId}
+                onChange={(event) => setSchedulePresetId(event.target.value)}
+              >
+                {(presetMap.get(scheduleModalDeskId ?? '') ?? []).map((preset) => (
+                  <option key={preset.id} value={preset.id}>
+                    {preset.name} ({preset.heightMm} mm)
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={closeAssignDialog}>
-              Close
+            <Button variant="outline" onClick={() => setScheduleModalDeskId(null)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={() => {
+                if (!scheduleModalDeskId || !schedulePresetId) {
+                  toast.error('Select a preset')
+                  return
+                }
+                createScheduleMutation
+                  .mutateAsync({
+                    deskId: scheduleModalDeskId,
+                    presetId: schedulePresetId,
+                    timeOfDay: scheduleTime,
+                  })
+                  .then(() => setScheduleModalDeskId(null))
+                  .catch(() => undefined)
+              }}
+              disabled={createScheduleMutation.isPending}
+            >
+              Save
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -686,3 +1106,7 @@ function DesksPage() {
     </div>
   )
 }
+
+
+
+

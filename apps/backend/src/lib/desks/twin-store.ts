@@ -478,12 +478,7 @@ export class DeskTwinStore {
       })
       .from(deskAssignment)
       .innerJoin(user, eq(deskAssignment.userId, user.id))
-      .where(
-        and(
-          inArray(deskAssignment.deskId, deskIds),
-          eq(deskAssignment.status, 'active')
-        )
-      )
+      .where(and(inArray(deskAssignment.deskId, deskIds), eq(deskAssignment.status, 'active')))
   }
 
   async listLatestEvents(deskIds: string[]) {

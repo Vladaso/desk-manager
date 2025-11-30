@@ -7,8 +7,16 @@ import { WiFi2BleClient } from '@/lib/desks/wifi2ble-client'
 import { DeskService } from '@/lib/desks/desk-service'
 import { DeskTwinStore } from '@/lib/desks/twin-store'
 import { db } from '@/db/db'
-import { desk, deskAssignment, member, user as userTable } from '@/db/schema'
-import { count, eq, and } from 'drizzle-orm'
+import { auth } from '@/lib/auth/auth'
+import {
+  desk,
+  deskAssignment,
+  deskPreset,
+  deskPresetSchedule,
+  deskStateTimeseries,
+  user as userTable,
+} from '@/db/schema'
+import { count, eq, and, or, gte, lte, sql } from 'drizzle-orm'
 import { isPollerActive, setOrganizationStatus } from '@/lib/desks/polling-manager'
 import { requiredRole } from '@/middleware/auth-middleware'
 import { randomUUID } from 'node:crypto'
@@ -26,6 +34,18 @@ const assignDeskSchema = z.object({
 
 const unassignDeskSchema = z.object({
   userId: z.string().min(1),
+})
+
+const presetSchema = z.object({
+  name: z.string().min(1).max(64),
+  heightMm: z.number().int().min(500).max(1400),
+  isDefault: z.boolean().optional(),
+})
+
+const presetScheduleSchema = z.object({
+  presetId: z.string().min(1),
+  timeOfDay: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  daysOfWeek: z.array(z.enum(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'])).optional(),
 })
 
 const store = new DeskTwinStore()
@@ -101,7 +121,14 @@ export const desksRouter = new Hono<ExtendedContext>()
       latestEvent: eventMap.get(deskItem.deskId) ?? null,
       assignedTo: assignmentMap.get(deskItem.deskId) ?? [],
     }))
-    return c.json({ desks: enriched })
+    const role = user.role
+    let visible = enriched
+    if (role !== 'admin' && role !== 'cleaner') {
+      visible = enriched.filter((item) =>
+        item.assignedTo.some((assignment) => assignment.id === user.id)
+      )
+    }
+    return c.json({ desks: visible })
   })
   .get('/:deskId', async (c) => {
     const user = c.get('user')
@@ -125,6 +152,45 @@ export const desksRouter = new Hono<ExtendedContext>()
     }
 
     return c.json(twin)
+  })
+  .get('/:deskId/series', async (c) => {
+    const user = c.get('user')
+    const organization = await getActiveOrganization(user.id)
+    if (!organization) {
+      return c.json({ message: 'Organization not found' }, 404)
+    }
+
+    const deskId = c.req.param('deskId')
+    const dbDesk = await db.query.desk.findFirst({
+      where: eq(desk.id, deskId),
+    })
+    if (!dbDesk || dbDesk.organizationId !== organization.id) {
+      return c.json({ message: 'Desk not found' }, 404)
+    }
+
+    const from = c.req.query('from') ? new Date(c.req.query('from') as string) : undefined
+    const to = c.req.query('to') ? new Date(c.req.query('to') as string) : undefined
+    const limit = Number(c.req.query('limit') ?? 120)
+
+    const rows = await db
+      .select({
+        occurredAt: deskStateTimeseries.occurredAt,
+        positionMm: deskStateTimeseries.positionMm,
+        status: deskStateTimeseries.status,
+        isCollision: deskStateTimeseries.isCollision,
+      })
+      .from(deskStateTimeseries)
+      .where(
+        and(
+          eq(deskStateTimeseries.deskId, deskId),
+          from ? gte(deskStateTimeseries.occurredAt, from) : sql`true`,
+          to ? lte(deskStateTimeseries.occurredAt, to) : sql`true`
+        )
+      )
+      .orderBy(deskStateTimeseries.occurredAt)
+      .limit(Math.max(10, Math.min(limit, 500)))
+
+    return c.json({ series: rows })
   })
   .get('/:deskId/metadata', async (c) => {
     const user = c.get('user')
@@ -275,11 +341,11 @@ export const desksRouter = new Hono<ExtendedContext>()
       }
 
       const { userId, role } = c.req.valid('json')
-      const memberRecord = await db.query.member.findFirst({
-        where: and(eq(member.userId, userId), eq(member.organizationId, organization.id)),
+      const targetUser = await db.query.user.findFirst({
+        where: eq(userTable.id, userId),
       })
-      if (!memberRecord) {
-        return c.json({ message: 'User is not part of this organization' }, 404)
+      if (!targetUser) {
+        return c.json({ message: 'User not found' }, 404)
       }
 
       const existing = await db.query.deskAssignment.findFirst({
@@ -352,3 +418,173 @@ export const desksRouter = new Hono<ExtendedContext>()
       return c.json({ message: 'User unassigned from desk' })
     }
   )
+  .get('/:deskId/presets', async (c) => {
+    const user = c.get('user')
+    const organization = await getActiveOrganization(user.id)
+    if (!organization) {
+      return c.json({ message: 'Organization not found' }, 404)
+    }
+    const deskId = c.req.param('deskId')
+    const dbDesk = await db.query.desk.findFirst({ where: eq(desk.id, deskId) })
+    if (!dbDesk || dbDesk.organizationId !== organization.id) {
+      return c.json({ message: 'Desk not found' }, 404)
+    }
+
+    const rows = await db.query.deskPreset.findMany({
+      where: eq(deskPreset.deskId, deskId),
+      orderBy: (t, { asc }) => [asc(t.name)],
+    })
+
+    // For non-admin/cleaner, show only their presets + global (null user)
+    const filtered =
+      user.role === 'admin' || user.role === 'cleaner'
+        ? rows
+        : rows.filter((row) => !row.userId || row.userId === user.id)
+
+    return c.json({ presets: filtered })
+  })
+  .post(
+    '/:deskId/presets',
+    zValidator('json', presetSchema),
+    async (c) => {
+      const user = c.get('user')
+      const organization = await getActiveOrganization(user.id)
+      if (!organization) {
+        return c.json({ message: 'Organization not found' }, 404)
+      }
+      const deskId = c.req.param('deskId')
+      const dbDesk = await db.query.desk.findFirst({ where: eq(desk.id, deskId) })
+      if (!dbDesk || dbDesk.organizationId !== organization.id) {
+        return c.json({ message: 'Desk not found' }, 404)
+      }
+
+      const { name, heightMm, isDefault } = c.req.valid('json')
+      const now = new Date()
+
+      await db.insert(deskPreset).values({
+        id: randomUUID(),
+        deskId,
+        userId: user.role === 'admin' || user.role === 'cleaner' ? null : user.id,
+        name,
+        heightMm,
+        isDefault: isDefault ?? false,
+        createdAt: now,
+        updatedAt: now,
+      })
+
+      return c.json({ message: 'Preset saved' })
+    }
+  )
+  .get('/:deskId/preset-schedules', async (c) => {
+    const user = c.get('user')
+    const organization = await getActiveOrganization(user.id)
+    if (!organization) {
+      return c.json({ message: 'Organization not found' }, 404)
+    }
+    const deskId = c.req.param('deskId')
+    const dbDesk = await db.query.desk.findFirst({ where: eq(desk.id, deskId) })
+    if (!dbDesk || dbDesk.organizationId !== organization.id) {
+      return c.json({ message: 'Desk not found' }, 404)
+    }
+
+    const rows = await db
+      .select({
+        id: deskPresetSchedule.id,
+        presetId: deskPresetSchedule.presetId,
+        userId: deskPresetSchedule.userId,
+        timeOfDay: deskPresetSchedule.timeOfDay,
+        daysOfWeek: deskPresetSchedule.daysOfWeek,
+        presetName: deskPreset.name,
+        heightMm: deskPreset.heightMm,
+      })
+      .from(deskPresetSchedule)
+      .innerJoin(deskPreset, eq(deskPresetSchedule.presetId, deskPreset.id))
+      .where(eq(deskPresetSchedule.deskId, deskId))
+
+    const schedules =
+      user.role === 'admin' || user.role === 'cleaner'
+        ? rows
+        : rows.filter((row) => !row.userId || row.userId === user.id)
+
+    return c.json({ schedules })
+  })
+  .post(
+    '/:deskId/preset-schedules',
+    zValidator('json', presetScheduleSchema),
+    async (c) => {
+      const user = c.get('user')
+      const organization = await getActiveOrganization(user.id)
+      if (!organization) {
+        return c.json({ message: 'Organization not found' }, 404)
+      }
+      const deskId = c.req.param('deskId')
+      const dbDesk = await db.query.desk.findFirst({ where: eq(desk.id, deskId) })
+      if (!dbDesk || dbDesk.organizationId !== organization.id) {
+        return c.json({ message: 'Desk not found' }, 404)
+      }
+
+      const { presetId, timeOfDay, daysOfWeek } = c.req.valid('json')
+      const preset = await db.query.deskPreset.findFirst({
+        where: eq(deskPreset.id, presetId),
+      })
+      if (!preset || preset.deskId !== deskId) {
+        return c.json({ message: 'Preset not found for desk' }, 404)
+      }
+
+      if (
+        !(user.role === 'admin' || user.role === 'cleaner') &&
+        preset.userId &&
+        preset.userId !== user.id
+      ) {
+        return c.json({ message: 'Forbidden' }, 403)
+      }
+
+      const now = new Date()
+      await db.insert(deskPresetSchedule).values({
+        id: randomUUID(),
+        deskId,
+        presetId,
+        userId: user.role === 'admin' || user.role === 'cleaner' ? null : user.id,
+        timeOfDay,
+        daysOfWeek: daysOfWeek?.join(','),
+        createdAt: now,
+        updatedAt: now,
+      })
+
+      return c.json({ message: 'Schedule saved' })
+    }
+  )
+  .delete('/:deskId/preset-schedules/:scheduleId', async (c) => {
+    const user = c.get('user')
+    const organization = await getActiveOrganization(user.id)
+    if (!organization) {
+      return c.json({ message: 'Organization not found' }, 404)
+    }
+
+    const deskId = c.req.param('deskId')
+    const scheduleId = c.req.param('scheduleId')
+    const schedule = await db.query.deskPresetSchedule.findFirst({
+      where: eq(deskPresetSchedule.id, scheduleId),
+    })
+    if (!schedule || schedule.deskId !== deskId) {
+      return c.json({ message: 'Schedule not found' }, 404)
+    }
+
+    const deskRecord = await db.query.desk.findFirst({
+      where: eq(desk.id, deskId),
+    })
+    if (!deskRecord || deskRecord.organizationId !== organization.id) {
+      return c.json({ message: 'Desk not found' }, 404)
+    }
+
+    if (
+      !(user.role === 'admin' || user.role === 'cleaner') &&
+      schedule.userId &&
+      schedule.userId !== user.id
+    ) {
+      return c.json({ message: 'Forbidden' }, 403)
+    }
+
+    await db.delete(deskPresetSchedule).where(eq(deskPresetSchedule.id, scheduleId))
+    return c.json({ message: 'Schedule removed' })
+  })

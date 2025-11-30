@@ -25,7 +25,7 @@ services:
     image: wifi2ble-box-simulator:latest
     container_name: wifi2ble-box-simulator
     ports:
-      - "8000:8000"
+      - "5000:5000"
     volumes:
       - wifi2ble-box-simulator-data:/app/data
       - wifi2ble-box-simulator-config:/app/config
@@ -34,7 +34,7 @@ services:
     restart: no
     pull_policy: never
     # Override default command if needed
-    # command: ["python", "simulator/main.py", "--port", "8000", "--desks", "10", "--speed", "60"]
+    command: ["python", "simulator/main.py", "--port", "5000", "--desks", "20", "--speed", "60"]
 
 volumes:
   postgres-data:
