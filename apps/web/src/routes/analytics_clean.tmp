@@ -1,0 +1,145 @@
+import { createFileRoute, Link } from '@tanstack/react-router'
+import { useQuery } from '@tanstack/react-query'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Badge } from '@/components/ui/badge'
+import { client } from '@/lib/api/client'
+import { UserProfileMenu } from '@/components/home/user-profile-menu'
+
+type DeskSummary = {
+  deskId: string
+  collisions24h: number
+  commandsTotal: number
+  commandsSucceeded: number
+  commandsFailed: number
+  uptimePct: number | null
+}
+
+type AnalyticsResponse = {
+  summary: DeskSummary[]
+  since: string
+}
+
+export const Route = createFileRoute('/analytics')({
+  component: AnalyticsPage,
+})
+
+function AnalyticsPage() {
+  const analyticsQuery = useQuery<AnalyticsResponse>({
+    queryKey: ['analytics-desks'],
+    queryFn: async () => {
+      const response = await client.api.desks['analytics/desks-summary'].$get()
+      const result = await response.json()
+      if (!response.ok) {
+        throw new Error((result as { message?: string }).message ?? 'Failed to load analytics')
+      }
+      return result as AnalyticsResponse
+    },
+  })
+
+  const data = analyticsQuery.data?.summary ?? []
+  const totals = data.reduce(
+    (acc, d) => {
+      acc.collisions += d.collisions24h
+      acc.commands += d.commandsTotal
+      acc.commandsFailed += d.commandsFailed
+      acc.commandsSucceeded += d.commandsSucceeded
+      if (typeof d.uptimePct === 'number') {
+        acc.uptimeSum += d.uptimePct
+        acc.uptimeCount += 1
+      }
+      return acc
+    },
+    { collisions: 0, commands: 0, commandsSucceeded: 0, commandsFailed: 0, uptimeSum: 0, uptimeCount: 0 }
+  )
+  const avgUptime =
+    totals.uptimeCount > 0 ? Math.round((totals.uptimeSum / totals.uptimeCount) * 1000) / 10 : null
+
+  return (
+    <div className="relative min-h-screen bg-muted/30">
+      <div className="absolute top-4 right-4 z-10">
+        <UserProfileMenu />
+      </div>
+      <div className="max-w-6xl mx-auto py-10 px-6 space-y-6">
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-2xl font-semibold text-foreground">Analytics</h1>
+            <p className="text-sm text-muted-foreground">
+              High-level health and usage of desks (last 24 hours).
+            </p>
+          </div>
+          <Link to="/desks" className="text-sm text-primary hover:underline">
+            ← Back to Desk Telemetry
+          </Link>
+        </div>
+
+        <div className="grid md:grid-cols-3 gap-4">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-sm">Collisions (24h)</CardTitle>
+            </CardHeader>
+            <CardContent className="text-2xl font-semibold">{totals.collisions}</CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-sm">Commands (24h)</CardTitle>
+            </CardHeader>
+            <CardContent className="text-2xl font-semibold">
+              {totals.commandsSucceeded} ✓ / {totals.commandsFailed} ✕
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-sm">Avg. uptime (24h)</CardTitle>
+            </CardHeader>
+            <CardContent className="text-2xl font-semibold">
+              {typeof avgUptime === 'number' ? `${avgUptime}%` : '—'}
+            </CardContent>
+          </Card>
+        </div>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-sm">Desks overview (last 24h)</CardTitle>
+          </CardHeader>
+          <CardContent className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Desk</TableHead>
+                  <TableHead>Collisions</TableHead>
+                  <TableHead>Commands</TableHead>
+                  <TableHead>Success</TableHead>
+                  <TableHead>Failed</TableHead>
+                  <TableHead>Uptime</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {data.map((row) => (
+                  <TableRow key={row.deskId}>
+                    <TableCell className="font-mono text-sm">{row.deskId}</TableCell>
+                    <TableCell>{row.collisions24h}</TableCell>
+                    <TableCell>{row.commandsTotal}</TableCell>
+                    <TableCell className="text-green-700">{row.commandsSucceeded}</TableCell>
+                    <TableCell className="text-red-700">{row.commandsFailed}</TableCell>
+                    <TableCell>
+                      {typeof row.uptimePct === 'number' ? (
+                        <Badge variant={row.uptimePct > 0.9 ? 'secondary' : 'outline'}>
+                          {Math.round(row.uptimePct * 1000) / 10}%
+                        </Badge>
+                      ) : (
+                        '—'
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  )
+}
+
+

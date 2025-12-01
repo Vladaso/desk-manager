@@ -1,4 +1,4 @@
-ï»¿import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, Link } from '@tanstack/react-router'
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { authClient } from '@/lib/auth/client'
 import { client } from '@/lib/api/client'
@@ -122,6 +122,7 @@ type DeskPresetSchedule = {
   timeOfDay: string
   executeAt?: string | null
   daysOfWeek?: string | null
+  lastExecutedAt?: string | null
 }
 
 type DeskSeriesPoint = {
@@ -669,9 +670,7 @@ function DesksPage() {
                 disabled={resetOrgMutation.isPending}
                 onClick={() => {
                   if (
-                    !window.confirm(
-                      'This will delete all desk data for this workspace. Continue?'
-                    )
+                    !window.confirm('This will delete all desk data for this workspace. Continue?')
                   ) {
                     return
                   }
@@ -681,6 +680,9 @@ function DesksPage() {
                 Reset desks
               </Button>
             )}
+            <Button asChild size="sm" variant="secondary">
+              <Link to="/analytics">Analytics</Link>
+            </Button>
           </div>
         </div>
 
@@ -778,15 +780,13 @@ function DesksPage() {
                       const isRecent =
                         cmdTime &&
                         Date.now() - new Date(cmdTime).getTime() < ACTIVE_COMMAND_WINDOW_MS
-                      const isActiveCommand =
-                        lastCmd?.status === 'running' && Boolean(isRecent)
-                      const isStaleRunning =
-                        lastCmd?.status === 'running' && !isActiveCommand
+                      const isActiveCommand = lastCmd?.status === 'running' && Boolean(isRecent)
+                      const isStaleRunning = lastCmd?.status === 'running' && !isActiveCommand
                       const displayedStatus = !lastCmd
                         ? 'idle'
                         : isStaleRunning
                           ? 'idle'
-                          : lastCmd.status ?? 'idle'
+                          : (lastCmd.status ?? 'idle')
                       const statusTimestamp = cmdTime
                         ? new Date(cmdTime).toLocaleTimeString()
                         : null
@@ -893,11 +893,17 @@ function DesksPage() {
                                       <span>
                                         {schedule.executeAt
                                           ? `${new Date(schedule.executeAt).toLocaleString()}`
-                                          : `${schedule.timeOfDay ?? 'â€”'}`}{' '}
-                                        â†’ {schedule.presetName}{' '}
+                                          : `${schedule.timeOfDay ?? '—'}`}{' '}
+                                        ? {schedule.presetName}{' '}
                                         {typeof schedule.heightMm === 'number'
                                           ? `(${schedule.heightMm} mm)`
                                           : ''}
+                                        {schedule.lastExecutedAt && (
+                                          <span className="ml-1 text-muted-foreground">
+                                            • last run{' '}
+                                            {new Date(schedule.lastExecutedAt).toLocaleString()}
+                                          </span>
+                                        )}
                                       </span>
                                       <Button
                                         size="xs"
@@ -1060,9 +1066,7 @@ function DesksPage() {
                               </div>
                               <div className="text-xs text-muted-foreground">
                                 Latest command:{' '}
-                                <span className="font-mono text-foreground">
-                                  {displayedStatus}
-                                </span>
+                                <span className="font-mono text-foreground">{displayedStatus}</span>
                                 {statusTimestamp && (
                                   <span className="text-[11px] text-muted-foreground ml-2">
                                     {isStaleRunning
@@ -1094,7 +1098,7 @@ function DesksPage() {
                                 <div className="flex items-center gap-2 text-xs text-destructive">
                                   <AlertTriangle className="h-3 w-3 text-destructive" />
                                   <span>
-                                    {recentEvent.type} Ã‚Â·{' '}
+                                    {recentEvent.type} Â·{' '}
                                     {new Date(recentEvent.occurredAt).toLocaleTimeString()}
                                   </span>
                                   <Button
@@ -1130,7 +1134,7 @@ function DesksPage() {
             <div className="space-y-4">
               <div>
                 <p className="text-sm font-medium">Desk</p>
-                <p className="text-sm text-muted-foreground">{selectedDesk?.deskId ?? 'â€”'}</p>
+                <p className="text-sm text-muted-foreground">{selectedDesk?.deskId ?? '—'}</p>
               </div>
               <div className="space-y-2">
                 <p className="text-sm font-medium">Current assignees</p>
@@ -1221,9 +1225,9 @@ function DesksPage() {
             <DialogTitle>Playback preview</DialogTitle>
           </DialogHeader>
           <div className="space-y-2">
-            <p className="text-sm text-muted-foreground">Desk: {playbackDeskId ?? 'â€”'}</p>
+            <p className="text-sm text-muted-foreground">Desk: {playbackDeskId ?? '—'}</p>
             {playbackSeriesQuery.isLoading && (
-              <p className="text-sm text-muted-foreground">Loadingâ€¦</p>
+              <p className="text-sm text-muted-foreground">Loading…</p>
             )}
             {playbackSeriesQuery.data?.series && playbackSeriesQuery.data.series.length === 0 && (
               <p className="text-sm text-muted-foreground">No samples available.</p>
@@ -1269,7 +1273,7 @@ function DesksPage() {
           </DialogHeader>
           <div className="space-y-4">
             <div>
-              <p className="text-sm text-muted-foreground">Desk: {scheduleModalDeskId ?? 'â€”'}</p>
+              <p className="text-sm text-muted-foreground">Desk: {scheduleModalDeskId ?? '—'}</p>
             </div>
             <div className="space-y-2">
               <Label htmlFor="schedule-time">Time (HH:MM)</Label>
@@ -1338,3 +1342,4 @@ function DesksPage() {
     </div>
   )
 }
+

@@ -14,6 +14,7 @@ import {
   deskPreset,
   deskPresetSchedule,
   deskStateTimeseries,
+  deskCommand,
   user as userTable,
 } from '@/db/schema'
 import { count, eq, and, or, gte, lte, sql } from 'drizzle-orm'
@@ -596,11 +597,31 @@ export const desksRouter = new Hono<ExtendedContext>()
       return next
     }
 
+    const schedulesWithExec = await Promise.all(
+      schedules.map(async (s) => {
+        const lastCmd = await db
+          .select({ createdAt: deskCommand.createdAt })
+          .from(deskCommand)
+          .where(
+            and(
+              eq(deskCommand.deskId, deskId),
+              eq(deskCommand.source, 'schedule'),
+              sql`${deskCommand.idempotencyKey} LIKE ${`schedule:${s.id}:%`}`
+            )
+          )
+          .orderBy(sql`${deskCommand.createdAt} DESC`)
+          .limit(1)
+
+        return {
+          ...s,
+          nextRunAt: computeNextRun(s),
+          lastExecutedAt: lastCmd[0]?.createdAt ?? null,
+        }
+      })
+    )
+
     return c.json({
-      schedules: schedules.map((s) => ({
-        ...s,
-        nextRunAt: computeNextRun(s),
-      })),
+      schedules: schedulesWithExec,
     })
   })
   .post('/:deskId/preset-schedules', zValidator('json', presetScheduleSchema), async (c) => {
@@ -682,6 +703,95 @@ export const desksRouter = new Hono<ExtendedContext>()
 
     await db.delete(deskPresetSchedule).where(eq(deskPresetSchedule.id, scheduleId))
     return c.json({ message: 'Schedule removed' })
+  })
+  // --- Analytics (basic desk summary) ---
+  .get('/analytics/desks-summary', requiredRole('admin'), async (c) => {
+    const user = c.get('user')
+    const organization = await getActiveOrganization(user.id)
+    if (!organization) {
+      return c.json({ message: 'Organization not found' }, 404)
+    }
+
+    const lookbackHours = Number(c.req.query('hours') ?? 24)
+    const since = new Date(Date.now() - Math.max(1, lookbackHours) * 60 * 60 * 1000)
+
+    // Collisions per desk
+    const collisions = await db
+      .select({
+        deskId: deskStateTimeseries.deskId,
+        collisions: count().as('collisions'),
+      })
+      .from(deskStateTimeseries)
+      .where(
+        and(
+          eq(deskStateTimeseries.isCollision, true),
+          gte(deskStateTimeseries.occurredAt, since),
+          eq(desk.organizationId, organization.id),
+          sql`${deskStateTimeseries.deskId} = ${desk.id}`
+        )
+      )
+      .groupBy(deskStateTimeseries.deskId)
+
+    // Commands per desk
+    const commands = await db
+      .select({
+        deskId: deskCommand.deskId,
+        total: count().as('total'),
+        succeeded: sql<number>`SUM(CASE WHEN ${deskCommand.status} = 'succeeded' THEN 1 ELSE 0 END)`,
+        failed: sql<number>`SUM(CASE WHEN ${deskCommand.status} = 'failed' THEN 1 ELSE 0 END)`,
+      })
+      .from(deskCommand)
+      .where(
+        and(
+          gte(deskCommand.createdAt, since),
+          sql`${deskCommand.deskId} = ${desk.id}`,
+          eq(desk.organizationId, organization.id)
+        )
+      )
+      .groupBy(deskCommand.deskId)
+
+    // Uptime approximation: online samples vs total samples
+    const uptime = await db
+      .select({
+        deskId: deskStateTimeseries.deskId,
+        totalSamples: count().as('total_samples'),
+        onlineSamples: sql<number>`SUM(CASE WHEN ${deskStateTimeseries.isOnline} = true THEN 1 ELSE 0 END)`,
+      })
+      .from(deskStateTimeseries)
+      .where(
+        and(
+          gte(deskStateTimeseries.occurredAt, since),
+          sql`${deskStateTimeseries.deskId} = ${desk.id}`,
+          eq(desk.organizationId, organization.id)
+        )
+      )
+      .groupBy(deskStateTimeseries.deskId)
+
+    const collisionMap = new Map(collisions.map((c) => [c.deskId, c.collisions as number]))
+    const commandMap = new Map(commands.map((c) => [c.deskId, c]))
+    const uptimeMap = new Map(uptime.map((u) => [u.deskId, u]))
+
+    const desks = await db.select().from(desk).where(eq(desk.organizationId, organization.id))
+
+    const summary = desks.map((d) => {
+      const c = collisionMap.get(d.id) ?? 0
+      const cmd = commandMap.get(d.id)
+      const ut = uptimeMap.get(d.id)
+      const uptimePct =
+        ut && Number(ut.totalSamples) > 0
+          ? Number(ut.onlineSamples) / Number(ut.totalSamples)
+          : null
+      return {
+        deskId: d.id,
+        collisions24h: c,
+        commandsTotal: Number(cmd?.total ?? 0),
+        commandsSucceeded: Number(cmd?.succeeded ?? 0),
+        commandsFailed: Number(cmd?.failed ?? 0),
+        uptimePct,
+      }
+    })
+
+    return c.json({ summary, since })
   })
   // Cleaner/admin bulk move for cleaning mode
   .post(

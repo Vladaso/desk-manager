@@ -126,6 +126,9 @@ const createScheduleRunner = (organizationId: string, service: DeskService) => {
     for (const s of schedules) {
       // One-time schedule
       if (s.executeAt && s.executeAt.getTime() <= nowDate.getTime()) {
+        logger.info(
+          `[ScheduleRunner] executing one-time schedule ${s.id} for desk ${s.deskId} at ${nowDate.toISOString()}`
+        )
         await triggerSchedule(service, s, todayStr)
         await db.delete(deskPresetSchedule).where(eq(deskPresetSchedule.id, s.id))
         continue
@@ -147,6 +150,9 @@ const createScheduleRunner = (organizationId: string, service: DeskService) => {
       )
       // allow a 90s window to avoid missing the exact minute
       if (Math.abs(nowDate.getTime() - scheduled.getTime()) <= 90_000) {
+        logger.info(
+          `[ScheduleRunner] executing daily schedule ${s.id} for desk ${s.deskId} at ${nowDate.toISOString()}`
+        )
         await triggerSchedule(service, s, todayStr)
         scheduleRunHistory.set(s.id, todayStr)
       }
