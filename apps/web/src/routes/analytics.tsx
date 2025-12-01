@@ -49,7 +49,14 @@ function AnalyticsPage() {
       }
       return acc
     },
-    { collisions: 0, commands: 0, commandsSucceeded: 0, commandsFailed: 0, uptimeSum: 0, uptimeCount: 0 }
+    {
+      collisions: 0,
+      commands: 0,
+      commandsSucceeded: 0,
+      commandsFailed: 0,
+      uptimeSum: 0,
+      uptimeCount: 0,
+    }
   )
   const avgUptime =
     totals.uptimeCount > 0 ? Math.round((totals.uptimeSum / totals.uptimeCount) * 1000) / 10 : null

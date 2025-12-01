@@ -17,7 +17,7 @@ import {
   deskCommand,
   user as userTable,
 } from '@/db/schema'
-import { count, eq, and, or, gte, lte, sql } from 'drizzle-orm'
+import { count, eq, and, or, gte, lte, sql, inArray } from 'drizzle-orm'
 import { isPollerActive, setOrganizationStatus } from '@/lib/desks/polling-manager'
 import { requiredRole } from '@/middleware/auth-middleware'
 import { randomUUID } from 'node:crypto'
@@ -715,6 +715,14 @@ export const desksRouter = new Hono<ExtendedContext>()
     const lookbackHours = Number(c.req.query('hours') ?? 24)
     const since = new Date(Date.now() - Math.max(1, lookbackHours) * 60 * 60 * 1000)
 
+    // Fetch desks in this organization
+    const desks = await db.select().from(desk).where(eq(desk.organizationId, organization.id))
+    const deskIds = desks.map((d) => d.id)
+
+    if (deskIds.length === 0) {
+      return c.json({ summary: [], since })
+    }
+
     // Collisions per desk
     const collisions = await db
       .select({
@@ -726,8 +734,7 @@ export const desksRouter = new Hono<ExtendedContext>()
         and(
           eq(deskStateTimeseries.isCollision, true),
           gte(deskStateTimeseries.occurredAt, since),
-          eq(desk.organizationId, organization.id),
-          sql`${deskStateTimeseries.deskId} = ${desk.id}`
+          inArray(deskStateTimeseries.deskId, deskIds)
         )
       )
       .groupBy(deskStateTimeseries.deskId)
@@ -742,11 +749,7 @@ export const desksRouter = new Hono<ExtendedContext>()
       })
       .from(deskCommand)
       .where(
-        and(
-          gte(deskCommand.createdAt, since),
-          sql`${deskCommand.deskId} = ${desk.id}`,
-          eq(desk.organizationId, organization.id)
-        )
+        and(gte(deskCommand.createdAt, since), inArray(deskCommand.deskId, deskIds))
       )
       .groupBy(deskCommand.deskId)
 
@@ -761,17 +764,14 @@ export const desksRouter = new Hono<ExtendedContext>()
       .where(
         and(
           gte(deskStateTimeseries.occurredAt, since),
-          sql`${deskStateTimeseries.deskId} = ${desk.id}`,
-          eq(desk.organizationId, organization.id)
+          inArray(deskStateTimeseries.deskId, deskIds)
         )
       )
       .groupBy(deskStateTimeseries.deskId)
 
-    const collisionMap = new Map(collisions.map((c) => [c.deskId, c.collisions as number]))
+    const collisionMap = new Map(collisions.map((c) => [c.deskId, Number(c.collisions)]))
     const commandMap = new Map(commands.map((c) => [c.deskId, c]))
     const uptimeMap = new Map(uptime.map((u) => [u.deskId, u]))
-
-    const desks = await db.select().from(desk).where(eq(desk.organizationId, organization.id))
 
     const summary = desks.map((d) => {
       const c = collisionMap.get(d.id) ?? 0
