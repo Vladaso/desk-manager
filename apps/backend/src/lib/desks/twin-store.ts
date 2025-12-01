@@ -449,6 +449,9 @@ export class DeskTwinStore {
             deskId: deskCommand.deskId,
             status: deskCommand.status,
             payload: deskCommand.payload,
+            errorCode: deskCommand.errorCode,
+            errorMessage: deskCommand.errorMessage,
+            updatedAt: deskCommand.updatedAt,
             createdAt: deskCommand.createdAt,
           })
           .from(deskCommand)

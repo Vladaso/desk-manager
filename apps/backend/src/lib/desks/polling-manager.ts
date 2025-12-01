@@ -5,6 +5,7 @@ import { DeskService } from './desk-service'
 import { WiFi2BleClient } from './wifi2ble-client'
 import { DeskPoller } from './poller'
 import { CommandOrchestrator } from './command-orchestrator'
+import { desk, deskPreset, deskPresetSchedule } from '@/db/schema'
 
 type PollerEntry = {
   poller: DeskPoller
@@ -58,6 +59,7 @@ const startPoller = async (
 
   const service = createService(organizationId, resolveWifiBleUrl(wifiBleBoxUrl))
   const orchestrator = new CommandOrchestrator(service)
+  const scheduleRunner = createScheduleRunner(organizationId, service)
   const poller = new DeskPoller(service, {
     intervalMs: Math.max(1000, intervalSeconds * 1000),
     logger,
@@ -66,6 +68,7 @@ const startPoller = async (
         await Promise.all(
           result.desks.map((desk) => orchestrator.reconcileCommandState(desk.deskId))
         )
+        await scheduleRunner.run()
         await updateOrganizationStatus(organizationId, 'connected', new Date())
       } else {
         await updateOrganizationStatus(organizationId, 'error', new Date())
@@ -88,6 +91,94 @@ const stopPoller = (organizationId: string) => {
 
 export const isPollerActive = (organizationId: string) => pollers.has(organizationId)
 export const setOrganizationStatus = updateOrganizationStatus
+
+// --- Schedule executor (lightweight, in-memory “once per day” guard) ---
+const scheduleRunHistory = new Map<string, string>() // scheduleId -> YYYY-MM-DD
+
+const createScheduleRunner = (organizationId: string, service: DeskService) => {
+  let lastCheck = 0
+
+  const run = async () => {
+    const now = Date.now()
+    if (now - lastCheck < 30_000) {
+      return
+    }
+    lastCheck = now
+
+    const schedules = await db
+      .select({
+        id: deskPresetSchedule.id,
+        deskId: deskPresetSchedule.deskId,
+        presetId: deskPresetSchedule.presetId,
+        timeOfDay: deskPresetSchedule.timeOfDay,
+        executeAt: deskPresetSchedule.executeAt,
+        daysOfWeek: deskPresetSchedule.daysOfWeek,
+        heightMm: deskPreset.heightMm,
+      })
+      .from(deskPresetSchedule)
+      .innerJoin(deskPreset, eq(deskPresetSchedule.presetId, deskPreset.id))
+      .innerJoin(desk, eq(deskPresetSchedule.deskId, desk.id))
+      .where(eq(desk.organizationId, organizationId))
+
+    const nowDate = new Date()
+    const todayStr = nowDate.toISOString().slice(0, 10)
+
+    for (const s of schedules) {
+      // One-time schedule
+      if (s.executeAt && s.executeAt.getTime() <= nowDate.getTime()) {
+        await triggerSchedule(service, s, todayStr)
+        await db.delete(deskPresetSchedule).where(eq(deskPresetSchedule.id, s.id))
+        continue
+      }
+
+      // Daily/recurring by timeOfDay
+      if (!s.timeOfDay) continue
+      if (scheduleRunHistory.get(s.id) === todayStr) continue
+
+      const [hh, mm] = s.timeOfDay.split(':').map((v) => Number(v))
+      const scheduled = new Date(
+        nowDate.getFullYear(),
+        nowDate.getMonth(),
+        nowDate.getDate(),
+        hh,
+        mm,
+        0,
+        0
+      )
+      // allow a 90s window to avoid missing the exact minute
+      if (Math.abs(nowDate.getTime() - scheduled.getTime()) <= 90_000) {
+        await triggerSchedule(service, s, todayStr)
+        scheduleRunHistory.set(s.id, todayStr)
+      }
+    }
+  }
+
+  return { run }
+}
+
+const triggerSchedule = async (
+  service: DeskService,
+  schedule: {
+    id: string
+    deskId: string
+    heightMm: number | null
+  },
+  dayToken: string
+) => {
+  if (!schedule.heightMm) return
+  try {
+    await service.sendMoveCommand({
+      deskId: schedule.deskId,
+      positionMm: schedule.heightMm,
+      source: 'schedule',
+      idempotencyKey: `schedule:${schedule.id}:${dayToken}`,
+      holdMs: 60_000,
+    })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown error'
+    logger.warn(`[ScheduleRunner] failed for schedule ${schedule.id}: ${message}`)
+  }
+}
 
 export const initializeDeskPolling = async () => {
   if (!getApiKey()) {

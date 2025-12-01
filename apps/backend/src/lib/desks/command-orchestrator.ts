@@ -5,7 +5,7 @@ type CompletionOptions = {
   toleranceMm?: number
 }
 
-const MAX_COMMAND_AGE_MS = 5 * 60_000
+const MAX_COMMAND_AGE_MS = 30_000
 
 const normalizeDate = (input?: Date | string) => {
   if (!input) return undefined
@@ -34,22 +34,10 @@ export class CommandOrchestrator {
     const isStationary = Math.abs(shadow.reported.speedMms) < 1
     const holdUntil = normalizeDate(shadow.desired.holdUntil)
     const startedAt = normalizeDate(shadow.desired.startedAt ?? shadow.desired.requestedAt)
+    const ageMs = startedAt ? Date.now() - startedAt.getTime() : 0
 
-    // Clear out very old commands to avoid perpetual “running” rows.
-    if (startedAt && Date.now() - startedAt.getTime() > MAX_COMMAND_AGE_MS) {
-      await this.store.updateCommandStatus(shadow.desired.commandId, 'failed', {
-        errorCode: 'stale_timeout',
-        errorMessage: 'Command stale; clearing desired state',
-      })
-      await this.store.setDesiredState(deskId, {
-        ...shadow.desired,
-        commandId: undefined,
-      })
-      return
-    }
-
-    // Treat “close enough” as success even if speed is slightly non-zero to avoid perpetual “running”.
-    if (distance <= tolerance && isStationary) {
+    // Treat “close enough” as success to avoid perpetual “running”.
+    if (distance <= tolerance) {
       await this.store.updateCommandStatus(shadow.desired.commandId, 'succeeded')
       await this.store.setDesiredState(deskId, {
         ...shadow.desired,
@@ -84,7 +72,9 @@ export class CommandOrchestrator {
       return
     }
 
-    if (startedAt && Date.now() - startedAt.getTime() > 120_000) {
+    // Hard timeout: if we haven't reached target or collided within MAX_COMMAND_AGE_MS,
+    // stop treating this command as running.
+    if (ageMs > MAX_COMMAND_AGE_MS) {
       await this.store.updateCommandStatus(shadow.desired.commandId, 'failed', {
         errorCode: 'timeout',
         errorMessage: 'Command timed out before reaching target',
@@ -96,9 +86,6 @@ export class CommandOrchestrator {
       return
     }
 
-    if (distance > tolerance) {
-      await this.service.reassertTarget(deskId, shadow.desired.positionMm)
-      await this.store.updateDesired(deskId, { lastAssertAt: new Date() })
-    }
+    // No reassertion: we send commands once and only observe outcome.
   }
 }

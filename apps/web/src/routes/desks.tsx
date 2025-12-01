@@ -22,12 +22,16 @@ import {
 import { Label } from '@/components/ui/label'
 
 const backendBaseUrl = (import.meta.env.VITE_BACKEND_URL as string) ?? ''
+const ACTIVE_COMMAND_WINDOW_MS = 30 * 1000
 
 type DeskCommandSummary = {
   id: string
   deskId: string
   status: string
   payload?: Record<string, unknown>
+  errorCode?: string | null
+  errorMessage?: string | null
+  updatedAt?: string
   createdAt: string
 }
 
@@ -142,6 +146,7 @@ function DesksPage() {
   const [scheduleTime, setScheduleTime] = useState('09:00')
   const [scheduleDateTime, setScheduleDateTime] = useState('')
   const [schedulePresetId, setSchedulePresetId] = useState<string>('')
+  const [lockCommand, setLockCommand] = useState<Record<string, boolean>>({})
   const organizationId = session?.user.organization?.id ?? null
   const role = session?.user.role
   const userId = session?.user.id
@@ -171,9 +176,12 @@ function DesksPage() {
       return
     }
 
+    const lockEnabled = lockCommand[deskId] ?? true
+
     await moveDeskMutation.mutateAsync({
       deskId,
       positionMm: target,
+      holdSeconds: lockEnabled ? 600 : undefined,
     })
     setCommandDrafts((prev) => ({ ...prev, [deskId]: '' }))
   }
@@ -213,6 +221,7 @@ function DesksPage() {
       return result as DeskListResponse
     },
     enabled: !!organizationId,
+    refetchInterval: organizationId ? 5000 : false,
   })
 
   const membersQuery = useQuery<OrganizationMember[]>({
@@ -229,7 +238,7 @@ function DesksPage() {
   })
 
   const moveDeskMutation = useMutation({
-    mutationFn: async (params: { deskId: string; positionMm: number }) => {
+    mutationFn: async (params: { deskId: string; positionMm: number; holdSeconds?: number }) => {
       const response = await fetch(
         `${backendBaseUrl}/api/desks/${encodeURIComponent(params.deskId)}/move`,
         {
@@ -238,7 +247,10 @@ function DesksPage() {
           headers: {
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({ positionMm: params.positionMm }),
+          body: JSON.stringify({
+            positionMm: params.positionMm,
+            holdSeconds: params.holdSeconds,
+          }),
         }
       )
       const result = await response.json().catch(() => ({}))
@@ -269,7 +281,9 @@ function DesksPage() {
       })
       const result = await response.json().catch(() => ({}))
       if (!response.ok) {
-        throw new Error((result as { message?: string }).message ?? 'Failed to trigger cleaning move')
+        throw new Error(
+          (result as { message?: string }).message ?? 'Failed to trigger cleaning move'
+        )
       }
       return result
     },
@@ -281,6 +295,32 @@ function DesksPage() {
     },
     onError: (error: unknown) => {
       toast.error(error instanceof Error ? error.message : 'Failed to trigger cleaning move')
+    },
+  })
+
+  const resetOrgMutation = useMutation({
+    mutationFn: async () => {
+      const response = await fetch(`${backendBaseUrl}/api/desks/debug/reset`, {
+        method: 'POST',
+        credentials: 'include',
+      })
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        throw new Error(
+          (result as { message?: string }).message ?? 'Failed to reset organization desks'
+        )
+      }
+      return result
+    },
+    onSuccess: () => {
+      if (organizationId) {
+        queryClient.invalidateQueries({ queryKey: ['desks', organizationId] })
+        queryClient.invalidateQueries({ queryKey: ['deskStatus', organizationId] })
+      }
+      toast.success('Desk data cleared. Run Sync Now to ingest current devices.')
+    },
+    onError: (error: unknown) => {
+      toast.error(error instanceof Error ? error.message : 'Failed to reset organization desks')
     },
   })
 
@@ -622,6 +662,25 @@ function DesksPage() {
               <ServerCog className="h-4 w-4 mr-2" />
               Sync Now
             </Button>
+            {isAdmin && (
+              <Button
+                size="sm"
+                variant="destructive"
+                disabled={resetOrgMutation.isPending}
+                onClick={() => {
+                  if (
+                    !window.confirm(
+                      'This will delete all desk data for this workspace. Continue?'
+                    )
+                  ) {
+                    return
+                  }
+                  resetOrgMutation.mutate()
+                }}
+              >
+                Reset desks
+              </Button>
+            )}
           </div>
         </div>
 
@@ -714,7 +773,23 @@ function DesksPage() {
                         ? `${desired.positionMm} mm (${desired.source})`
                         : '\u2014'
                       const assignments = deskItem.assignedTo ?? []
-                      const isActiveCommand = Boolean(desired?.commandId)
+                      const lastCmd = deskItem.latestCommand
+                      const cmdTime = lastCmd?.updatedAt ?? lastCmd?.createdAt
+                      const isRecent =
+                        cmdTime &&
+                        Date.now() - new Date(cmdTime).getTime() < ACTIVE_COMMAND_WINDOW_MS
+                      const isActiveCommand =
+                        lastCmd?.status === 'running' && Boolean(isRecent)
+                      const isStaleRunning =
+                        lastCmd?.status === 'running' && !isActiveCommand
+                      const displayedStatus = !lastCmd
+                        ? 'idle'
+                        : isStaleRunning
+                          ? 'idle'
+                          : lastCmd.status ?? 'idle'
+                      const statusTimestamp = cmdTime
+                        ? new Date(cmdTime).toLocaleTimeString()
+                        : null
                       const recentEvent =
                         deskItem.latestEvent &&
                         Date.now() - new Date(deskItem.latestEvent.occurredAt).getTime() <=
@@ -819,7 +894,10 @@ function DesksPage() {
                                         {schedule.executeAt
                                           ? `${new Date(schedule.executeAt).toLocaleString()}`
                                           : `${schedule.timeOfDay ?? '—'}`}{' '}
-                                        → {schedule.presetName}
+                                        → {schedule.presetName}{' '}
+                                        {typeof schedule.heightMm === 'number'
+                                          ? `(${schedule.heightMm} mm)`
+                                          : ''}
                                       </span>
                                       <Button
                                         size="xs"
@@ -868,6 +946,21 @@ function DesksPage() {
                                   className="h-8 w-24 rounded border border-border px-2 text-sm"
                                   placeholder={`${minHeight}-${maxHeight}`}
                                 />
+                                {isAdmin && (
+                                  <label className="flex items-center gap-1 text-xs text-muted-foreground">
+                                    <input
+                                      type="checkbox"
+                                      checked={lockCommand[deskItem.deskId] ?? true}
+                                      onChange={(event) =>
+                                        setLockCommand((prev) => ({
+                                          ...prev,
+                                          [deskItem.deskId]: event.target.checked,
+                                        }))
+                                      }
+                                    />
+                                    Lock height (10 min)
+                                  </label>
+                                )}
                                 <Button
                                   size="sm"
                                   variant="outline"
@@ -892,7 +985,33 @@ function DesksPage() {
                                         `Preset ${Math.round(reported.positionMm)}`
                                       )
                                       if (!presetName) return
-                                      const height = reported.positionMm
+                                      const draftValue = commandDrafts[deskItem.deskId]
+                                      const parsedDraft = draftValue
+                                        ? Number(draftValue)
+                                        : Number.NaN
+                                      const defaultHeight =
+                                        draftValue && !Number.isNaN(parsedDraft)
+                                          ? parsedDraft
+                                          : Math.round(reported.positionMm)
+                                      const heightInput = window.prompt(
+                                        'Preset height (mm)',
+                                        `${defaultHeight}`
+                                      )
+                                      if (!heightInput) {
+                                        toast.error('Preset height is required')
+                                        return
+                                      }
+                                      const parsedHeight = Number(heightInput)
+                                      if (
+                                        Number.isNaN(parsedHeight) ||
+                                        parsedHeight < minHeight ||
+                                        parsedHeight > maxHeight
+                                      ) {
+                                        toast.error(
+                                          `Height must be a number between ${minHeight} and ${maxHeight} mm`
+                                        )
+                                        return
+                                      }
                                       fetch(
                                         `${backendBaseUrl}/api/desks/${encodeURIComponent(deskItem.deskId)}/presets`,
                                         {
@@ -901,7 +1020,7 @@ function DesksPage() {
                                           headers: { 'Content-Type': 'application/json' },
                                           body: JSON.stringify({
                                             name: presetName,
-                                            heightMm: height,
+                                            heightMm: parsedHeight,
                                             isDefault: false,
                                           }),
                                         }
@@ -942,8 +1061,25 @@ function DesksPage() {
                               <div className="text-xs text-muted-foreground">
                                 Latest command:{' '}
                                 <span className="font-mono text-foreground">
-                                  {deskItem.latestCommand?.status ?? 'idle'}
+                                  {displayedStatus}
                                 </span>
+                                {statusTimestamp && (
+                                  <span className="text-[11px] text-muted-foreground ml-2">
+                                    {isStaleRunning
+                                      ? `last run ${statusTimestamp}`
+                                      : statusTimestamp}
+                                  </span>
+                                )}
+                                {lastCmd?.errorCode && (
+                                  <span className="text-[11px] text-muted-foreground ml-2">
+                                    {lastCmd.errorCode}
+                                  </span>
+                                )}
+                                {lastCmd?.errorMessage && (
+                                  <span className="text-[11px] text-muted-foreground ml-2">
+                                    {lastCmd.errorMessage}
+                                  </span>
+                                )}
                               </div>
                               <div className="text-[10px] uppercase text-muted-foreground">
                                 Height
