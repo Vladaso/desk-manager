@@ -1,12 +1,7 @@
 import { Hono } from 'hono'
 import type { ExtendedContext } from '@/types'
 import { db } from '@/db/db'
-import {
-  desk,
-  deskAssignment,
-  deskMetadata,
-  deskStateTimeseries,
-} from '@/db/schema'
+import { desk, deskAssignment, deskMetadata, deskStateTimeseries } from '@/db/schema'
 import { and, eq, gte, inArray, sql } from 'drizzle-orm'
 import { getActiveOrganization } from '@/lib/auth/organization'
 
@@ -133,7 +128,8 @@ export const meRouter = new Hono<ExtendedContext>()
 
     // Process each desk separately to keep the logic easy to understand.
     for (const deskId of deskIds) {
-      const threshold = thresholdMap.get(deskId) ?? Math.round((DEFAULT_MIN_HEIGHT + DEFAULT_MAX_HEIGHT) / 2)
+      const threshold =
+        thresholdMap.get(deskId) ?? Math.round((DEFAULT_MIN_HEIGHT + DEFAULT_MAX_HEIGHT) / 2)
 
       const rows = await db
         .select({
@@ -207,4 +203,3 @@ export const meRouter = new Hono<ExtendedContext>()
       daily,
     })
   })
-

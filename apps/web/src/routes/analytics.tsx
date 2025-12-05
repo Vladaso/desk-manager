@@ -45,8 +45,7 @@ function classifyHealth(row: DeskSummary): HealthLevel {
   const failures = row.commandsFailed
   const collisionCount = row.collisions24h
   const uptime = row.uptimePct ?? 1
-  const failureRate =
-    row.commandsTotal > 0 ? row.commandsFailed / row.commandsTotal : 0
+  const failureRate = row.commandsTotal > 0 ? row.commandsFailed / row.commandsTotal : 0
 
   if (failures >= 3 || collisionCount >= 3 || failureRate > 0.2 || uptime < 0.9) {
     return 'critical'
@@ -125,9 +124,7 @@ function AnalyticsPage() {
   )
 
   const avgUptime =
-    totals.uptimeCount > 0
-      ? Math.round((totals.uptimeSum / totals.uptimeCount) * 1000) / 10
-      : null
+    totals.uptimeCount > 0 ? Math.round((totals.uptimeSum / totals.uptimeCount) * 1000) / 10 : null
 
   const myTotals = myStatsQuery.data?.desks.reduce(
     (acc, d) => {
@@ -239,9 +236,7 @@ function AnalyticsPage() {
             <CardHeader>
               <CardTitle className="text-sm">Collisions ({windowLabel})</CardTitle>
             </CardHeader>
-            <CardContent className="text-2xl font-semibold">
-              {totals.collisions}
-            </CardContent>
+            <CardContent className="text-2xl font-semibold">{totals.collisions}</CardContent>
           </Card>
           <Card>
             <CardHeader>
@@ -270,12 +265,10 @@ function AnalyticsPage() {
             </CardHeader>
             <CardContent className="flex flex-wrap gap-4 text-sm">
               <div>
-                <span className="font-medium">Standing:</span>{' '}
-                {myTotals.standMinutes} min
+                <span className="font-medium">Standing:</span> {myTotals.standMinutes} min
               </div>
               <div>
-                <span className="font-medium">Sitting:</span>{' '}
-                {myTotals.sitMinutes} min
+                <span className="font-medium">Sitting:</span> {myTotals.sitMinutes} min
               </div>
             </CardContent>
           </Card>
@@ -352,10 +345,7 @@ function AnalyticsPage() {
               <tbody>
                 {filteredData.length === 0 && !analyticsQuery.isLoading ? (
                   <tr>
-                    <td
-                      colSpan={7}
-                      className="py-4 text-center text-sm text-muted-foreground"
-                    >
+                    <td colSpan={7} className="py-4 text-center text-sm text-muted-foreground">
                       No activity in the selected window. Try issuing some commands first.
                     </td>
                   </tr>
@@ -368,15 +358,9 @@ function AnalyticsPage() {
                       <td className="py-2 pr-4 text-green-700">{row.commandsSucceeded}</td>
                       <td className="py-2 pr-4 text-red-700">{row.commandsFailed}</td>
                       <td className="py-2 pr-4">
-                        {row.health === 'critical' && (
-                          <Badge variant="destructive">Critical</Badge>
-                        )}
-                        {row.health === 'warning' && (
-                          <Badge variant="outline">Warning</Badge>
-                        )}
-                        {row.health === 'healthy' && (
-                          <Badge variant="secondary">Healthy</Badge>
-                        )}
+                        {row.health === 'critical' && <Badge variant="destructive">Critical</Badge>}
+                        {row.health === 'warning' && <Badge variant="outline">Warning</Badge>}
+                        {row.health === 'healthy' && <Badge variant="secondary">Healthy</Badge>}
                       </td>
                       <td className="py-2 pr-4">
                         {typeof row.uptimePct === 'number' ? (
@@ -398,4 +382,3 @@ function AnalyticsPage() {
     </div>
   )
 }
-

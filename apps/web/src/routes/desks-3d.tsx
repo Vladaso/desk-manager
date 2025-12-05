@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { Canvas } from '@react-three/fiber'
+import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { client } from '@/lib/api/client'
 import { UserProfileMenu } from '@/components/home/user-profile-menu'
@@ -45,6 +45,7 @@ function Desks3DPage() {
   const [timeline, setTimeline] = useState<Timeline | null>(null)
   const [currentFrame, setCurrentFrame] = useState(0)
   const [playing, setPlaying] = useState(false)
+  const [selectedDeskId, setSelectedDeskId] = useState<string | null>(null)
 
   const desksQuery = useQuery<DeskListResponse>({
     queryKey: ['desks-3d'],
@@ -164,6 +165,17 @@ function Desks3DPage() {
   const desks = desksQuery.data?.desks ?? []
   const label = mode === 'live' ? 'Live' : 'Playback'
 
+  const currentTime =
+    mode === 'playback' && timeline && timeline.frameTimes.length
+      ? new Date(
+          timeline.frameTimes[Math.min(currentFrame, timeline.frameTimes.length - 1)]
+        ).toLocaleTimeString()
+      : null
+
+  const selectedDesk = selectedDeskId
+    ? desks.find((d) => d.deskId === selectedDeskId) ?? null
+    : null
+
   return (
     <div className="relative min-h-screen bg-muted/30">
       <div className="absolute top-4 right-4 z-10">
@@ -174,7 +186,7 @@ function Desks3DPage() {
           <div>
             <h1 className="text-2xl font-semibold text-foreground">3D Desk View</h1>
             <p className="text-sm text-muted-foreground">
-              Visualize desk heights and motion in 3D.
+              Visualize desk heights and motion in 3D. Drag to rotate, scroll to zoom.
             </p>
           </div>
           <Link to="/desks" className="text-sm text-primary hover:underline">
@@ -184,9 +196,16 @@ function Desks3DPage() {
 
         <div className="flex flex-wrap items-center gap-3">
           <Card className="px-3 py-2">
-            <CardContent className="flex items-center gap-2 px-0 py-0 text-sm">
-              <span className="text-muted-foreground">Mode:</span>
-              <span className="font-medium">{label}</span>
+            <CardContent className="flex flex-col gap-1 px-0 py-0 text-xs">
+              <span>
+                <span className="text-muted-foreground">Mode:</span>{' '}
+                <span className="font-medium">{label}</span>
+              </span>
+              {currentTime && (
+                <span className="text-muted-foreground">
+                  Time: <span className="font-mono">{currentTime}</span>
+                </span>
+              )}
             </CardContent>
           </Card>
 
@@ -194,7 +213,10 @@ function Desks3DPage() {
             size="sm"
             variant="outline"
             disabled={desksQuery.isLoading}
-            onClick={() => setMode('live')}
+            onClick={() => {
+              setMode('live')
+              setPlaying(false)
+            }}
           >
             Live
           </Button>
@@ -214,6 +236,21 @@ function Desks3DPage() {
           >
             {playing ? 'Pause' : 'Play'}
           </Button>
+
+          {timeline && (
+            <div className="flex items-center gap-2">
+              <input
+                type="range"
+                min={0}
+                max={Math.max(timeline.frameTimes.length - 1, 0)}
+                value={currentFrame}
+                onChange={(event) => {
+                  setCurrentFrame(Number(event.target.value))
+                  setPlaying(false)
+                }}
+              />
+            </div>
+          )}
         </div>
 
         {desksQuery.isError && (
@@ -224,37 +261,96 @@ function Desks3DPage() {
           </Card>
         )}
 
-        <div className="h-[540px] rounded-lg border border-border bg-background overflow-hidden">
-          <Canvas camera={{ position: [0, 6, 10], fov: 55 }} shadows>
-            <color attach="background" args={['#f5f5f5']} />
-            <ambientLight intensity={0.4} />
-            <directionalLight position={[5, 10, 5]} intensity={0.8} castShadow />
-            {desks.map((desk) => {
-              const layout = layouts[desk.deskId] ?? { x: 0, z: 0 }
-              let heightMm = desk.reported.positionMm
-              let collisionNow = false
-              if (mode === 'playback' && timeline) {
-                const heights = timeline.heightsByDesk[desk.deskId]
-                const collisions = timeline.collisionsByDesk[desk.deskId]
-                if (heights && heights.length) {
-                  const idx = Math.min(currentFrame, heights.length - 1)
-                  heightMm = heights[idx]
-                  collisionNow = collisions?.[idx] ?? false
+        <div className="grid grid-cols-1 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-4">
+          <div className="h-[540px] rounded-lg border border-border bg-background overflow-hidden">
+            <Canvas camera={{ position: [0, 6, 10], fov: 55 }} shadows>
+              <color attach="background" args={['#f5f5f5']} />
+              <ambientLight intensity={0.4} />
+              <directionalLight position={[5, 10, 5]} intensity={0.8} castShadow />
+              <mesh
+                rotation={[-Math.PI / 2, 0, 0]}
+                position={[0, -0.01, 0]}
+                receiveShadow
+              >
+                <planeGeometry args={[30, 30]} />
+                <meshStandardMaterial color="#e5e7eb" />
+              </mesh>
+              <SimpleOrbitControls />
+              {desks.map((desk) => {
+                const layout = layouts[desk.deskId] ?? { x: 0, z: 0 }
+                let heightMm = desk.reported.positionMm
+                let collisionNow = false
+                if (mode === 'playback' && timeline) {
+                  const heights = timeline.heightsByDesk[desk.deskId]
+                  const collisions = timeline.collisionsByDesk[desk.deskId]
+                  if (heights && heights.length) {
+                    const idx = Math.min(currentFrame, heights.length - 1)
+                    heightMm = heights[idx]
+                    collisionNow = collisions?.[idx] ?? false
+                  }
                 }
-              }
-              return (
-                <DeskMesh
-                  key={desk.deskId}
-                  layoutX={layout.x}
-                  layoutZ={layout.z}
-                  heightMm={heightMm}
-                  status={desk.reported.status}
-                  online={desk.reported.online}
-                  collision={collisionNow}
-                />
-              )
-            })}
-          </Canvas>
+                return (
+                  <DeskMesh
+                    key={desk.deskId}
+                    layoutX={layout.x}
+                    layoutZ={layout.z}
+                    heightMm={heightMm}
+                    status={desk.reported.status}
+                    online={desk.reported.online}
+                    collision={collisionNow}
+                    isSelected={desk.deskId === selectedDeskId}
+                    onClick={() => setSelectedDeskId(desk.deskId)}
+                  />
+                )
+              })}
+            </Canvas>
+          </div>
+
+          <div className="space-y-3">
+            <Card>
+              <div className="flex items-center justify-between border-b px-4 py-3">
+                <p className="text-sm font-semibold">Desk details</p>
+                {mode === 'playback' && currentTime && (
+                  <span className="text-xs text-muted-foreground font-mono">
+                    {currentTime}
+                  </span>
+                )}
+              </div>
+              <CardContent className="text-sm space-y-1">
+                {selectedDesk ? (
+                  <>
+                    <div>
+                      <span className="font-medium">Desk ID:</span>{' '}
+                      <span className="font-mono break-all">
+                        {selectedDesk.deskId}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="font-medium">Status:</span>{' '}
+                      <span>{selectedDesk.reported.status}</span>
+                    </div>
+                    <div>
+                      <span className="font-medium">Online:</span>{' '}
+                      <span>{selectedDesk.reported.online ? 'Yes' : 'No'}</span>
+                    </div>
+                    <div>
+                      <span className="font-medium">Height:</span>{' '}
+                      <span>{selectedDesk.reported.positionMm} mm</span>
+                    </div>
+                    {mode === 'playback' && currentTime && (
+                      <div className="text-xs text-muted-foreground">
+                        Playback time: {currentTime}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <p className="text-muted-foreground text-sm">
+                    Click a desk in the 3D view to see its details.
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+          </div>
         </div>
       </div>
     </div>
@@ -268,9 +364,20 @@ type DeskMeshProps = {
   status: string
   online: boolean
   collision: boolean
+  isSelected: boolean
+  onClick: () => void
 }
 
-function DeskMesh({ layoutX, layoutZ, heightMm, status, online, collision }: DeskMeshProps) {
+function DeskMesh({
+  layoutX,
+  layoutZ,
+  heightMm,
+  status,
+  online,
+  collision,
+  isSelected,
+  onClick,
+}: DeskMeshProps) {
   const groupRef = useRef<any>(null)
 
   const normalized = (() => {
@@ -289,11 +396,23 @@ function DeskMesh({ layoutX, layoutZ, heightMm, status, online, collision }: Des
     ? '#f97316'
     : '#9ca3af'
 
+  const outlineColor = isSelected ? '#10b981' : undefined
+
   return (
-    <group ref={groupRef} position={[layoutX, 0, layoutZ]}>
+    <group
+      ref={groupRef}
+      position={[layoutX, 0, layoutZ]}
+      onClick={onClick}
+    >
       <mesh position={[0, tableLift, 0]} castShadow receiveShadow>
         <boxGeometry args={[1.4, 0.08, 0.8]} />
-        <meshStandardMaterial color={color} metalness={0.1} roughness={0.5} />
+        <meshStandardMaterial
+          color={color}
+          metalness={0.1}
+          roughness={0.5}
+          emissive={outlineColor}
+          emissiveIntensity={outlineColor ? 0.3 : 0}
+        />
       </mesh>
       <mesh position={[-0.5, legHeight / 2, -0.3]} receiveShadow>
         <boxGeometry args={[0.06, legHeight, 0.06]} />
@@ -307,3 +426,69 @@ function DeskMesh({ layoutX, layoutZ, heightMm, status, online, collision }: Des
   )
 }
 
+function SimpleOrbitControls() {
+  const { camera, gl } = useThree()
+  const state = useRef({
+    rotating: false,
+    lastX: 0,
+    lastY: 0,
+    theta: 0,
+    phi: Math.PI / 3,
+    radius: 10,
+  })
+
+  useEffect(() => {
+    const handleDown = (event: MouseEvent) => {
+      state.current.rotating = true
+      state.current.lastX = event.clientX
+      state.current.lastY = event.clientY
+    }
+
+    const handleUp = () => {
+      state.current.rotating = false
+    }
+
+    const handleMove = (event: MouseEvent) => {
+      if (!state.current.rotating) return
+      const dx = event.clientX - state.current.lastX
+      const dy = event.clientY - state.current.lastY
+      state.current.lastX = event.clientX
+      state.current.lastY = event.clientY
+      state.current.theta -= dx * 0.005
+      state.current.phi -= dy * 0.005
+      const minPhi = 0.1
+      const maxPhi = Math.PI - 0.1
+      if (state.current.phi < minPhi) state.current.phi = minPhi
+      if (state.current.phi > maxPhi) state.current.phi = maxPhi
+    }
+
+    const handleWheel = (event: WheelEvent) => {
+      const nextRadius = state.current.radius + event.deltaY * 0.01
+      state.current.radius = Math.min(30, Math.max(4, nextRadius))
+    }
+
+    const element = gl.domElement
+    element.addEventListener('mousedown', handleDown)
+    window.addEventListener('mouseup', handleUp)
+    window.addEventListener('mousemove', handleMove)
+    element.addEventListener('wheel', handleWheel)
+
+    return () => {
+      element.removeEventListener('mousedown', handleDown)
+      window.removeEventListener('mouseup', handleUp)
+      window.removeEventListener('mousemove', handleMove)
+      element.removeEventListener('wheel', handleWheel)
+    }
+  }, [gl])
+
+  useFrame(() => {
+    const { theta, phi, radius } = state.current
+    const x = radius * Math.sin(phi) * Math.cos(theta)
+    const z = radius * Math.sin(phi) * Math.sin(theta)
+    const y = radius * Math.cos(phi)
+    camera.position.set(x, y, z)
+    camera.lookAt(0, 0, 0)
+  })
+
+  return null
+}
