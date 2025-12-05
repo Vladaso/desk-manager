@@ -7,7 +7,6 @@ import { WiFi2BleClient } from '@/lib/desks/wifi2ble-client'
 import { DeskService } from '@/lib/desks/desk-service'
 import { DeskTwinStore } from '@/lib/desks/twin-store'
 import { db } from '@/db/db'
-import { auth } from '@/lib/auth/auth'
 import {
   desk,
   deskAssignment,
@@ -17,7 +16,7 @@ import {
   deskCommand,
   user as userTable,
 } from '@/db/schema'
-import { count, eq, and, or, gte, lte, sql, inArray } from 'drizzle-orm'
+import { count, eq, and, gte, lte, sql, inArray } from 'drizzle-orm'
 import { isPollerActive, setOrganizationStatus } from '@/lib/desks/polling-manager'
 import { requiredRole } from '@/middleware/auth-middleware'
 import { randomUUID } from 'node:crypto'
@@ -748,9 +747,7 @@ export const desksRouter = new Hono<ExtendedContext>()
         failed: sql<number>`SUM(CASE WHEN ${deskCommand.status} = 'failed' THEN 1 ELSE 0 END)`,
       })
       .from(deskCommand)
-      .where(
-        and(gte(deskCommand.createdAt, since), inArray(deskCommand.deskId, deskIds))
-      )
+      .where(and(gte(deskCommand.createdAt, since), inArray(deskCommand.deskId, deskIds)))
       .groupBy(deskCommand.deskId)
 
     // Uptime approximation: online samples vs total samples

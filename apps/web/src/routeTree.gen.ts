@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as SignupRouteImport } from './routes/signup'
 import { Route as OnboardingRouteImport } from './routes/onboarding'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as Desks3dRouteImport } from './routes/desks-3d'
 import { Route as DesksRouteImport } from './routes/desks'
 import { Route as AnalyticsRouteImport } from './routes/analytics'
 import { Route as IndexRouteImport } from './routes/index'
@@ -29,6 +30,11 @@ const OnboardingRoute = OnboardingRouteImport.update({
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const Desks3dRoute = Desks3dRouteImport.update({
+  id: '/desks-3d',
+  path: '/desks-3d',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DesksRoute = DesksRouteImport.update({
@@ -51,6 +57,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/analytics': typeof AnalyticsRoute
   '/desks': typeof DesksRoute
+  '/desks-3d': typeof Desks3dRoute
   '/login': typeof LoginRoute
   '/onboarding': typeof OnboardingRoute
   '/signup': typeof SignupRoute
@@ -59,6 +66,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/analytics': typeof AnalyticsRoute
   '/desks': typeof DesksRoute
+  '/desks-3d': typeof Desks3dRoute
   '/login': typeof LoginRoute
   '/onboarding': typeof OnboardingRoute
   '/signup': typeof SignupRoute
@@ -68,6 +76,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/analytics': typeof AnalyticsRoute
   '/desks': typeof DesksRoute
+  '/desks-3d': typeof Desks3dRoute
   '/login': typeof LoginRoute
   '/onboarding': typeof OnboardingRoute
   '/signup': typeof SignupRoute
@@ -78,16 +87,25 @@ export interface FileRouteTypes {
     | '/'
     | '/analytics'
     | '/desks'
+    | '/desks-3d'
     | '/login'
     | '/onboarding'
     | '/signup'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/analytics' | '/desks' | '/login' | '/onboarding' | '/signup'
+  to:
+    | '/'
+    | '/analytics'
+    | '/desks'
+    | '/desks-3d'
+    | '/login'
+    | '/onboarding'
+    | '/signup'
   id:
     | '__root__'
     | '/'
     | '/analytics'
     | '/desks'
+    | '/desks-3d'
     | '/login'
     | '/onboarding'
     | '/signup'
@@ -97,6 +115,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AnalyticsRoute: typeof AnalyticsRoute
   DesksRoute: typeof DesksRoute
+  Desks3dRoute: typeof Desks3dRoute
   LoginRoute: typeof LoginRoute
   OnboardingRoute: typeof OnboardingRoute
   SignupRoute: typeof SignupRoute
@@ -123,6 +142,13 @@ declare module '@tanstack/react-router' {
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/desks-3d': {
+      id: '/desks-3d'
+      path: '/desks-3d'
+      fullPath: '/desks-3d'
+      preLoaderRoute: typeof Desks3dRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/desks': {
@@ -153,6 +179,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AnalyticsRoute: AnalyticsRoute,
   DesksRoute: DesksRoute,
+  Desks3dRoute: Desks3dRoute,
   LoginRoute: LoginRoute,
   OnboardingRoute: OnboardingRoute,
   SignupRoute: SignupRoute,

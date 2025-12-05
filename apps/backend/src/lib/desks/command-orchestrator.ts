@@ -30,8 +30,6 @@ export class CommandOrchestrator {
 
     const tolerance = options.toleranceMm ?? 5
     const distance = Math.abs(shadow.reported.positionMm - shadow.desired.positionMm)
-    // Some devices report a tiny non-zero speed even when “parked”; accept a small threshold.
-    const isStationary = Math.abs(shadow.reported.speedMms) < 1
     const holdUntil = normalizeDate(shadow.desired.holdUntil)
     const startedAt = normalizeDate(shadow.desired.startedAt ?? shadow.desired.requestedAt)
     const ageMs = startedAt ? Date.now() - startedAt.getTime() : 0

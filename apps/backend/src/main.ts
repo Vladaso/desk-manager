@@ -7,6 +7,7 @@ import type { ExtendedContext } from './types'
 import { authMiddleware } from './middleware/auth-middleware'
 import { organizationsRouter } from './routers/organizations'
 import { desksRouter } from './routers/desks'
+import { meRouter } from './routers/me'
 
 const apiCatalog = [
   {
@@ -20,6 +21,16 @@ const apiCatalog = [
     level: 'authenticated',
     endpoints: [
       { method: 'GET', path: '/api/auth/get-session', description: 'Session info' },
+      {
+        method: 'GET',
+        path: '/api/me/desks',
+        description: 'List desks assigned to current user',
+      },
+      {
+        method: 'GET',
+        path: '/api/me/desk-stats',
+        description: 'Sit/stand usage stats for current user',
+      },
       { method: 'GET', path: '/api/desks/status', description: 'WiFi2BLE connection metadata' },
       { method: 'GET', path: '/api/desks', description: 'List desk twins/telemetry snapshot' },
       { method: 'GET', path: '/api/desks/:deskId/metadata', description: 'Desk min/max bounds' },
@@ -112,6 +123,7 @@ const app = new Hono<ExtendedContext>()
   .basePath('/api')
   .route('/organizations', organizationsRouter)
   .route('/desks', desksRouter)
+  .route('/me', meRouter)
 
 export type BackendRouterType = typeof app
 
