@@ -23,9 +23,14 @@ function Index() {
             <p className="text-sm text-muted-foreground/30">
               Coming soon - Interactive desk management
             </p>
-            <Button asChild size="sm" className="mt-4">
-              <Link to="/desks">Open Desk Monitor</Link>
-            </Button>
+            <div className="mt-4 flex items-center justify-center gap-3">
+              <Button asChild size="sm" variant="outline">
+                <Link to="/desks">Desk telemetry</Link>
+              </Button>
+              <Button asChild size="sm">
+                <Link to="/desks-3d">3D desk view</Link>
+              </Button>
+            </div>
           </div>
         </div>
       </div>

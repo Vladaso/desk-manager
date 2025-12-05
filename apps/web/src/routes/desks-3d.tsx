@@ -45,7 +45,15 @@ function Desks3DPage() {
   const [timeline, setTimeline] = useState<Timeline | null>(null)
   const [currentFrame, setCurrentFrame] = useState(0)
   const [playing, setPlaying] = useState(false)
-  const [selectedDeskId, setSelectedDeskId] = useState<string | null>(null)
+  const [selectedDeskId, setSelectedDeskId] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null
+    try {
+      const params = new URLSearchParams(window.location.search)
+      return params.get('deskId')
+    } catch {
+      return null
+    }
+  })
 
   const desksQuery = useQuery<DeskListResponse>({
     queryKey: ['desks-3d'],
@@ -68,20 +76,41 @@ function Desks3DPage() {
     refetchInterval: mode === 'live' ? 5000 : false,
   })
 
-  const layouts = useMemo(() => {
+  const grid = useMemo(() => {
     const desks = desksQuery.data?.desks ?? []
     const spacing = 2
     const perRow = 5
-    const layout: Record<string, { x: number; z: number }> = {}
+    const positions: Record<string, { x: number; z: number }> = {}
+
+    if (desks.length === 0) {
+      return { positions, planeWidth: 20, planeDepth: 20 }
+    }
+
+    let maxRow = 0
     desks.forEach((desk, index) => {
       const row = Math.floor(index / perRow)
       const col = index % perRow
-      layout[desk.deskId] = {
-        x: (col - (perRow - 1) / 2) * spacing,
-        z: (row - 1) * spacing,
+      if (row > maxRow) {
+        maxRow = row
       }
     })
-    return layout
+
+    const rows = maxRow + 1
+    const centerRow = maxRow / 2
+
+    desks.forEach((desk, index) => {
+      const row = Math.floor(index / perRow)
+      const col = index % perRow
+      positions[desk.deskId] = {
+        x: (col - (perRow - 1) / 2) * spacing,
+        z: (row - centerRow) * spacing,
+      }
+    })
+
+    const planeWidth = (perRow + 2) * spacing
+    const planeDepth = (rows + 2) * spacing
+
+    return { positions, planeWidth, planeDepth }
   }, [desksQuery.data])
 
   const buildTimeline = async () => {
@@ -173,7 +202,7 @@ function Desks3DPage() {
       : null
 
   const selectedDesk = selectedDeskId
-    ? desks.find((d) => d.deskId === selectedDeskId) ?? null
+    ? (desks.find((d) => d.deskId === selectedDeskId) ?? null)
     : null
 
   return (
@@ -181,7 +210,7 @@ function Desks3DPage() {
       <div className="absolute top-4 right-4 z-10">
         <UserProfileMenu />
       </div>
-      <div className="max-w-6xl mx-auto py-6 px-4 space-y-4">
+      <div className="max-w-7xl mx-auto py-6 px-4 space-y-4">
         <div className="flex items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-semibold text-foreground">3D Desk View</h1>
@@ -216,6 +245,8 @@ function Desks3DPage() {
             onClick={() => {
               setMode('live')
               setPlaying(false)
+              setTimeline(null)
+              setCurrentFrame(0)
             }}
           >
             Live
@@ -261,23 +292,19 @@ function Desks3DPage() {
           </Card>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-4">
-          <div className="h-[540px] rounded-lg border border-border bg-background overflow-hidden">
+        <div className="grid grid-cols-1 md:grid-cols-[minmax(0,3fr)_minmax(0,1fr)] gap-4">
+          <div className="h-[640px] rounded-lg border border-border bg-background overflow-hidden">
             <Canvas camera={{ position: [0, 6, 10], fov: 55 }} shadows>
               <color attach="background" args={['#f5f5f5']} />
               <ambientLight intensity={0.4} />
               <directionalLight position={[5, 10, 5]} intensity={0.8} castShadow />
-              <mesh
-                rotation={[-Math.PI / 2, 0, 0]}
-                position={[0, -0.01, 0]}
-                receiveShadow
-              >
-                <planeGeometry args={[30, 30]} />
+              <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.01, 0]} receiveShadow>
+                <planeGeometry args={[grid.planeWidth || 20, grid.planeDepth || 20]} />
                 <meshStandardMaterial color="#e5e7eb" />
               </mesh>
               <SimpleOrbitControls />
               {desks.map((desk) => {
-                const layout = layouts[desk.deskId] ?? { x: 0, z: 0 }
+                const layout = grid.positions[desk.deskId] ?? { x: 0, z: 0 }
                 let heightMm = desk.reported.positionMm
                 let collisionNow = false
                 if (mode === 'playback' && timeline) {
@@ -311,9 +338,7 @@ function Desks3DPage() {
               <div className="flex items-center justify-between border-b px-4 py-3">
                 <p className="text-sm font-semibold">Desk details</p>
                 {mode === 'playback' && currentTime && (
-                  <span className="text-xs text-muted-foreground font-mono">
-                    {currentTime}
-                  </span>
+                  <span className="text-xs text-muted-foreground font-mono">{currentTime}</span>
                 )}
               </div>
               <CardContent className="text-sm space-y-1">
@@ -321,9 +346,7 @@ function Desks3DPage() {
                   <>
                     <div>
                       <span className="font-medium">Desk ID:</span>{' '}
-                      <span className="font-mono break-all">
-                        {selectedDesk.deskId}
-                      </span>
+                      <span className="font-mono break-all">{selectedDesk.deskId}</span>
                     </div>
                     <div>
                       <span className="font-medium">Status:</span>{' '}
@@ -380,8 +403,35 @@ function DeskMesh({
 }: DeskMeshProps) {
   const groupRef = useRef<any>(null)
 
+  const [smoothedHeight, setSmoothedHeight] = useState(heightMm)
+  const previousHeightRef = useRef(heightMm)
+
+  useEffect(() => {
+    const from = previousHeightRef.current
+    const to = heightMm
+    if (from === to) return
+
+    const durationMs = 300
+    const start = performance.now()
+    let frameId: number
+
+    const animate = (now: number) => {
+      const t = Math.min(1, (now - start) / durationMs)
+      const next = from + (to - from) * t
+      setSmoothedHeight(next)
+      if (t < 1) {
+        frameId = window.requestAnimationFrame(animate)
+      } else {
+        previousHeightRef.current = to
+      }
+    }
+
+    frameId = window.requestAnimationFrame(animate)
+    return () => window.cancelAnimationFrame(frameId)
+  }, [heightMm])
+
   const normalized = (() => {
-    const clamped = Math.min(Math.max(heightMm, MIN_HEIGHT_MM), MAX_HEIGHT_MM)
+    const clamped = Math.min(Math.max(smoothedHeight, MIN_HEIGHT_MM), MAX_HEIGHT_MM)
     return (clamped - MIN_HEIGHT_MM) / (MAX_HEIGHT_MM - MIN_HEIGHT_MM)
   })()
 
@@ -391,19 +441,15 @@ function DeskMesh({
   const color = !online
     ? '#9ca3af'
     : collision
-    ? '#dc2626'
-    : status === 'Collision'
-    ? '#f97316'
-    : '#9ca3af'
+      ? '#dc2626'
+      : status === 'Collision'
+        ? '#f97316'
+        : '#9ca3af'
 
   const outlineColor = isSelected ? '#10b981' : undefined
 
   return (
-    <group
-      ref={groupRef}
-      position={[layoutX, 0, layoutZ]}
-      onClick={onClick}
-    >
+    <group ref={groupRef} position={[layoutX, 0, layoutZ]} onClick={onClick}>
       <mesh position={[0, tableLift, 0]} castShadow receiveShadow>
         <boxGeometry args={[1.4, 0.08, 0.8]} />
         <meshStandardMaterial
