@@ -30,4 +30,4 @@ EXPOSE 8000
 
 # Set the default command
 # Users can override this with docker run command line arguments
-CMD ["python", "simulator/main.py", "--port", "8000"]
+CMD ["python", "simulator/main.py", "--port", "8000", "--desks", "10", "--speed", "60"]

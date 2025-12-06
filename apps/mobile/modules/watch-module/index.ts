@@ -1,15 +1,23 @@
-import { NativeModulesProxy, EventEmitter } from 'expo-modules-core'
+import { NativeModulesProxy, EventEmitter, Platform } from 'expo-modules-core'
 
 import WatchModule from './src/WatchModule'
 
 import type { ChangeEventPayload, WatchModuleViewProps } from './src/WatchModule.types'
 
+const withPlatform = (fn: () => void) => {
+  if (Platform.OS === 'android') {
+    return
+  }
+
+  fn()
+}
+
 export function startListening() {
-  WatchModule.startListening()
+  withPlatform(() => WatchModule.startListening())
 }
 
 export function disableListening() {
-  WatchModule.disableListening()
+  withPlatform(() => WatchModule.disableListening())
 }
 
 /**
@@ -19,19 +27,21 @@ export function disableListening() {
  * @returns Promise that resolves with the watch's response
  */
 export async function sendToWatch(data: Record<string, unknown>): Promise<Record<string, unknown>> {
-  return await WatchModule.sendToWatch(data)
+  return withPlatform(async () => await WatchModule.sendToWatch(data))
 }
 
 const emitter = new EventEmitter<{ onChange: ChangeEventPayload }>(
   WatchModule ?? NativeModulesProxy.WatchModule
 )
 
-export function addChangeListener(listener: (event: ChangeEventPayload) => void): Subscription {
-  return emitter.addListener<ChangeEventPayload>('onChange', listener)
+export function addChangeListener(
+  listener: (event: ChangeEventPayload) => void
+): EventSubscription {
+  return withPlatform(() => emitter.addListener<ChangeEventPayload>('onChange', listener))
 }
 
 export function removeListener() {
-  emitter.removeAllListeners('onChange')
+  withPlatform(() => emitter.removeAllListeners('onChange'))
 }
 
 export { WatchModuleViewProps, ChangeEventPayload }

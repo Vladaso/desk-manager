@@ -13,13 +13,10 @@ import {
   FormLabel,
   FormMessage,
 } from '@/components/ui/form'
-import { Building2, Microchip, Circle } from 'lucide-react'
+import { Building2, Microchip, RefreshCw, Circle } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { getRoleIcon, getRoleBadgeVariant, capitalizeRole } from './utils'
 import type { updateOrganizationSchema } from '@desk-manager/shared'
-import { useMutation } from '@tanstack/react-query'
-import { client } from '@/lib/api/client'
-import { toast } from 'sonner'
 
 interface Organization {
   id: string
@@ -32,11 +29,25 @@ interface Organization {
   pollIntervalSeconds?: number | null
 }
 
+interface DeskStatusSummary {
+  configured: boolean
+  wifiBleBoxUrl?: string | null
+  lastSyncedAt?: string | null
+  status?: string | null
+  polling?: boolean
+  deskCount?: number
+}
+
 interface OrganizationSectionProps {
   organization?: Organization
   userRole?: string
   canManageMembers: boolean
   updateOrganizationForm: UseFormReturn<z.infer<typeof updateOrganizationSchema>>
+  isSyncing: boolean
+  deskStatus?: DeskStatusSummary
+  pollIntervalSeconds?: number | null
+  onUpdateOrganization: (data: z.infer<typeof updateOrganizationSchema>) => Promise<void>
+  onManualSync: () => Promise<void>
 }
 
 export function OrganizationSection({
@@ -44,25 +55,39 @@ export function OrganizationSection({
   userRole,
   canManageMembers,
   updateOrganizationForm,
+  isSyncing,
+  deskStatus,
+  onUpdateOrganization,
+  pollIntervalSeconds,
+  onManualSync,
 }: OrganizationSectionProps) {
-  const { mutateAsync: updateOrganization } = useMutation({
-    mutationFn: async (data: z.infer<typeof updateOrganizationSchema>) => {
-      const payload = {
-        ...data,
-      }
-      const response = await client.api.organizations.$put({
-        json: payload,
+  const status = deskStatus?.status ?? 'not_configured'
+  const statusMap = {
+    connected: 'text-green-500',
+    polling: 'text-amber-500',
+    error: 'text-destructive',
+    not_configured: 'text-muted-foreground',
+  }
+  const statusLabel =
+    {
+      connected: 'Connected',
+      polling: 'Sync in progress',
+      error: 'Sync error',
+      not_configured: 'Not configured',
+    }[status as keyof typeof statusMap] ?? 'Not configured'
+  const statusColor = statusMap[status as keyof typeof statusMap] ?? 'text-muted-foreground'
+
+  const lastSyncedText = deskStatus?.lastSyncedAt
+    ? new Date(deskStatus.lastSyncedAt).toLocaleString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
       })
-      if (!response.ok) {
-        toast.error(await response.json().then((data) => data.message))
-        return
-      }
-      return await response.json()
-    },
-    onSuccess: () => {
-      toast.success('Organization updated successfully')
-    },
-  })
+    : 'Never'
+
+  const deskCount = deskStatus?.deskCount ?? 0
+  const isConfigured = Boolean(deskStatus?.configured && deskStatus?.wifiBleBoxUrl)
 
   return (
     <div className="space-y-4 max-w-4xl">
@@ -154,18 +179,26 @@ export function OrganizationSection({
             <div className="space-y-3">
               <div className="flex items-center justify-between p-3 border rounded-md bg-muted/30">
                 <div className="flex items-center gap-3">
-                  <Circle
-                    className={cn(
-                      'h-2 w-2 fill-current',
-                      organization?.wifiBleBoxUrl ? 'text-green-500' : 'text-red-500'
-                    )}
-                  />
+                  <Circle className={cn('h-2 w-2 fill-current', statusColor)} />
                   <div>
-                    <p className="text-sm font-medium">
-                      {organization?.wifiBleBoxUrl ? 'Configured' : 'Not configured'}
+                    <p className="text-sm font-medium">{statusLabel}</p>
+                    <p className="text-xs text-muted-foreground">Last synced: {lastSyncedText}</p>
+                    <p className="text-xs text-muted-foreground">Desks tracked: {deskCount}</p>
+                    <p className="text-xs text-muted-foreground">
+                      Poll interval: {pollIntervalSeconds ?? 5}s
                     </p>
                   </div>
                 </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={onManualSync}
+                  disabled={isSyncing || !isConfigured}
+                >
+                  <RefreshCw
+                    className={cn('h-4 w-4', (isSyncing || deskStatus?.polling) && 'animate-spin')}
+                  />
+                </Button>
               </div>
             </div>
 
@@ -173,7 +206,7 @@ export function OrganizationSection({
 
             <Form {...updateOrganizationForm}>
               <form
-                onSubmit={updateOrganizationForm.handleSubmit((data) => updateOrganization(data))}
+                onSubmit={updateOrganizationForm.handleSubmit(onUpdateOrganization)}
                 className="space-y-3"
               >
                 <FormField
@@ -189,14 +222,32 @@ export function OrganizationSection({
                     </FormItem>
                   )}
                 />
-                <div className="flex items-center gap-2 mt-4">
-                  <Button type="submit" size="sm">
-                    Update URL
-                  </Button>
-                  <Button type="button" size="sm" variant="outline">
-                    Resync
-                  </Button>
-                </div>
+                <FormField
+                  control={updateOrganizationForm.control}
+                  name="pollIntervalSeconds"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel className="text-sm">Poll interval (seconds)</FormLabel>
+                      <FormControl>
+                        <Input
+                          type="number"
+                          min={1}
+                          max={60}
+                          step={1}
+                          value={field.value ?? ''}
+                          onChange={(event) => {
+                            const value = event.target.value
+                            field.onChange(value === '' ? undefined : Number(value))
+                          }}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <Button type="submit" size="sm">
+                  Update URL
+                </Button>
               </form>
             </Form>
           </CardContent>

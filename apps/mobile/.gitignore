@@ -39,3 +39,4 @@ yarn-error.*
 # Platforms
 /android
 /ios
+/modules/watch-module/android/build

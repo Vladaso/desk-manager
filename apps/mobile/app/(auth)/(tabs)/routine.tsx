@@ -42,8 +42,26 @@ export default function Routine() {
     <View flex={1} paddingTop={insets.top}>
       <Navbar
         title="Routine"
-        trailingButtonText="Configure"
-        trailingButtonOnPress={() => router.push('/configure-routine')}
+        trailingComponent={
+          <TouchableOpacity
+            activeOpacity={0.7}
+            onPress={() => router.push('/configure-routine')}
+            style={{
+              position: 'absolute',
+              right: 12,
+              backgroundColor: theme['default-green'].get(),
+              width: 126,
+              height: 40,
+              borderRadius: 100,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Text fontSize={12} fontWeight={'500'} color={'white'}>
+              Configure
+            </Text>
+          </TouchableOpacity>
+        }
       />
 
       <ScrollView

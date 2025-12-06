@@ -81,11 +81,11 @@ def run(server_class=HTTPServer, handler_class=SimpleRESTServer, port=8000, use_
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Start a simple REST API server.")
-    parser.add_argument("--port", type=int, default=8000, help="Port to run the server on (default: 8000)")
+    parser.add_argument("--port", type=int, default=5000, help="Port to run the server on (default: 5000)")
     parser.add_argument("--https", action="store_true", help="Enable HTTPS")
     parser.add_argument("--certfile", type=str, help="Path to the SSL certificate file")
     parser.add_argument("--keyfile", type=str, help="Path to the SSL key file")
-    parser.add_argument("--desks", type=int, default=2, help="Minimum number of desks to simulate (default: 2)")
+    parser.add_argument("--desks", type=int, default=20, help="Minimum number of desks to simulate (default: 20)")
     parser.add_argument("--speed", type=int, default=60, help="Simulation speed (default: 60)")
     parser.add_argument("--log-level", type=str, default="INFO", help="Logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL)")
 

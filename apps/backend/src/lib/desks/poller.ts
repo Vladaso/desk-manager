@@ -1,26 +1,31 @@
-import { Wifi2BleClient } from '@/api/wifi2ble-box-client'
-import { db } from '@/db/db'
-import { organization as organizationTable, desk as deskTable } from '@/db/schema'
-import { eq } from 'drizzle-orm'
-import { Logger } from '../logger/logger'
+import type { DeskTwin } from './types'
+import { DeskService } from './desk-service'
+
+type PollerCycleResult = { success: true; desks: DeskTwin[] } | { success: false; error: unknown }
 
 type PollerOptions = {
   intervalMs?: number
+  onSnapshot?: (desk: DeskTwin) => void | Promise<void>
+  onCycleComplete?: (result: PollerCycleResult) => void | Promise<void>
+  logger?: Pick<Console, 'info' | 'warn' | 'error'>
 }
 
 export class DeskPoller {
   private timer?: ReturnType<typeof setTimeout>
   private running = false
-  private readonly logger = new Logger(DeskPoller.name)
 
-  constructor(private readonly options: PollerOptions = { intervalMs: 5000 }) {}
+  constructor(
+    private readonly service: DeskService,
+    private readonly options: PollerOptions = {}
+  ) {}
 
   start() {
     if (this.running) {
       return
     }
     this.running = true
-    this.scheduleNext(this.options.intervalMs ?? 5000)
+    this.scheduleNext(0)
+    this.options.logger?.info?.('[DeskPoller] started')
   }
 
   stop() {
@@ -28,6 +33,7 @@ export class DeskPoller {
     if (this.timer) {
       clearTimeout(this.timer)
     }
+    this.options.logger?.info?.('[DeskPoller] stopped')
   }
 
   private scheduleNext(delay: number) {
@@ -37,67 +43,23 @@ export class DeskPoller {
     this.timer = setTimeout(() => this.tick(), delay)
   }
 
-  private async syncAllDesks() {
-    const apiKey = process.env.WIFI2BLE_BOX_API_KEY
-
-    if (!apiKey) {
-      throw new Error('WIFI2BLE_BOX_API_KEY is not configured')
-    }
-
-    const organizations = await db.query.organization.findMany()
-
-    for (const organization of organizations) {
-      if (!organization.wifiBleBoxUrl) {
-        continue
-      }
-
-      const client = new Wifi2BleClient({ apiKey, baseURL: organization.wifiBleBoxUrl })
-      const deskIds = await client.getAllDesks()
-
-      await db.transaction(async (tx) => {
-        for (const deskId of deskIds) {
-          const desk = await client.getDesk(deskId)
-
-          await tx
-            .insert(deskTable)
-            .values({
-              id: deskId,
-              organizationId: organization.id,
-              name: desk.config?.name ?? 'Unknown',
-              manufacturer: desk.config?.manufacturer ?? 'Unknown',
-              positionMm: desk.state?.position_mm,
-              speedMms: desk.state?.speed_mms,
-              status: desk.state?.status,
-            })
-            .onConflictDoUpdate({
-              target: [deskTable.id, deskTable.organizationId],
-              set: {
-                positionMm: desk.state?.position_mm,
-                speedMms: desk.state?.speed_mms,
-                status: desk.state?.status,
-              },
-            })
-        }
-
-        await tx
-          .update(organizationTable)
-          .set({ wifiBleLastSyncedAt: new Date() })
-          .where(eq(organizationTable.id, organization.id))
-
-        this.logger.info(`Synced desks for organization ${organization.id}`)
-      })
-    }
-  }
-
   private async tick() {
     if (!this.running) {
       return
     }
 
     try {
-      await this.syncAllDesks()
+      const desks = await this.service.syncAllDesks()
+      if (this.options.onSnapshot) {
+        for (const desk of desks) {
+          await this.options.onSnapshot(desk)
+        }
+      }
+      await this.options.onCycleComplete?.({ success: true, desks })
     } catch (error) {
-      console.error('Error syncing desks:', error)
+      const message = error instanceof Error ? error.message : 'Unknown error'
+      this.options.logger?.error?.(`[DeskPoller] tick failed: ${message}`)
+      await this.options.onCycleComplete?.({ success: false, error })
     } finally {
       this.scheduleNext(this.options.intervalMs ?? 5000)
     }

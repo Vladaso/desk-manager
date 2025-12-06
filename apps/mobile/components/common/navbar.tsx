@@ -1,24 +1,15 @@
 import { ArrowLeft } from '@tamagui/lucide-icons'
 import { router } from 'expo-router'
 import { TouchableOpacity } from 'react-native'
-import { useTheme } from 'tamagui'
 import { View, Text } from 'tamagui'
 
 interface NavbarProps {
   title: string
   showBackButton?: boolean
-  trailingButtonText?: string
-  trailingButtonOnPress?: () => void
+  trailingComponent?: React.ReactNode
 }
 
-export default function Navbar({
-  title,
-  showBackButton = false,
-  trailingButtonText,
-  trailingButtonOnPress,
-}: NavbarProps) {
-  const theme = useTheme()
-
+export default function Navbar({ title, showBackButton = false, trailingComponent }: NavbarProps) {
   return (
     <View
       paddingHorizontal={'$4'}
@@ -39,26 +30,7 @@ export default function Navbar({
         </Text>
       </View>
 
-      {trailingButtonText && (
-        <TouchableOpacity
-          activeOpacity={0.7}
-          onPress={trailingButtonOnPress}
-          style={{
-            position: 'absolute',
-            right: 12,
-            backgroundColor: theme['default-green'].get(),
-            width: 126,
-            height: 40,
-            borderRadius: 100,
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          <Text fontSize={12} fontWeight={'500'} color={'white'}>
-            {trailingButtonText}
-          </Text>
-        </TouchableOpacity>
-      )}
+      {trailingComponent && trailingComponent}
     </View>
   )
 }

@@ -1,176 +1,540 @@
-import { Avatar, AvatarFallback } from '@/components/ui/avatar'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import {
-  Select,
-  SelectItem,
-  SelectContent,
-  SelectValue,
-  SelectTrigger,
-} from '@/components/ui/select'
-import type { Organization } from '@/db/schema'
+import { Link } from '@tanstack/react-router'
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { authClient } from '@/lib/auth/client'
 import { client } from '@/lib/api/client'
-import { cn } from '@/lib/utils'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { formatDate } from 'date-fns'
-import { Circle, RefreshCcw, X } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { RefreshCw, ServerCog } from 'lucide-react'
 import { toast } from 'sonner'
+import { cn } from '@/lib/utils'
+import { useState } from 'react'
+import { WiFi2BleBoxStatus } from './desks/wifi2ble-box-status'
+import { CleaningControls } from './desks/cleaning-controls'
+import { DeskInventoryTable } from './desks/desk-inventory-table'
+import { AssignmentDialog } from './desks/assignment-dialog'
+import { PlaybackDialog } from './desks/playback-dialog'
+import { ScheduleDialog } from './desks/schedule-dialog'
+import type {
+  DeskListResponse,
+  DeskStatusResponse,
+  OrganizationMember,
+  DeskPreset,
+  DeskPresetSchedule,
+  DeskSeriesPoint,
+} from './desks/types'
+import {
+  MIN_HEIGHT_DEFAULT,
+  MAX_HEIGHT_DEFAULT,
+  ACTIVE_COMMAND_WINDOW_MS,
+  EVENT_VALIDITY_MS,
+} from './desks/types'
 
-interface DesksSectionProps {
-  organization?: Organization
-}
+export function DesksSection() {
+  const { data: session } = authClient.useSession()
+  const queryClient = useQueryClient()
+  const [commandDrafts, setCommandDrafts] = useState<Record<string, string>>({})
+  const [assignModalDeskId, setAssignModalDeskId] = useState<string | null>(null)
+  const [playbackDeskId, setPlaybackDeskId] = useState<string | null>(null)
+  const [scheduleModalDeskId, setScheduleModalDeskId] = useState<string | null>(null)
+  const [lockCommand, setLockCommand] = useState<Record<string, boolean>>({})
+  const organizationId = session?.user.organization?.id ?? null
+  const role = session?.user.role
+  const userId = session?.user.id
+  const isAdmin = role === 'admin'
+  const isCleaner = role === 'cleaner'
+  const isEmployee = !isAdmin && !isCleaner
 
-export function DesksSection({ organization }: DesksSectionProps) {
-  const {
-    data: desks,
-    isLoading,
-    refetch,
-  } = useQuery({
-    queryKey: ['desks', organization?.id],
+  const updateCommandDraft = (deskId: string, value: string) => {
+    setCommandDrafts((prev) => ({
+      ...prev,
+      [deskId]: value,
+    }))
+  }
+
+  const updateLockCommand = (deskId: string, value: boolean) => {
+    setLockCommand((prev) => ({
+      ...prev,
+      [deskId]: value,
+    }))
+  }
+
+  const deskStatusQuery = useQuery<DeskStatusResponse>({
+    queryKey: ['deskStatus', organizationId],
     queryFn: async () => {
-      if (!organization?.id) return
-      const response = await client.api.desks.$get({
-        query: {
-          organizationId: organization?.id,
-        },
-      })
-
+      const response = await client.api.desks.status.$get()
+      const result = await response.json()
       if (!response.ok) {
-        throw new Error('Failed to load desks')
+        throw new Error((result as { message?: string }).message ?? 'Failed to load status')
       }
-
-      return await response.json()
+      return result as DeskStatusResponse
     },
+    enabled: !!organizationId,
   })
 
-  const { data: members } = useQuery({
-    queryKey: ['users', organization?.id],
+  const desksQuery = useQuery<DeskListResponse>({
+    queryKey: ['desks', organizationId],
+    queryFn: async () => {
+      const response = await client.api.desks.$get()
+      const result = await response.json()
+      if (!response.ok) {
+        throw new Error((result as { message?: string }).message ?? 'Failed to load desks')
+      }
+      return result as DeskListResponse
+    },
+    enabled: !!organizationId,
+    refetchInterval: organizationId ? 5000 : false,
+  })
+
+  const membersQuery = useQuery<OrganizationMember[]>({
+    queryKey: ['organizationMembers', organizationId],
     queryFn: async () => {
       const response = await client.api.organizations.members.$get()
-
+      const result = await response.json()
       if (!response.ok) {
-        throw new Error('Failed to load members')
+        throw new Error((result as { message?: string }).message ?? 'Failed to load members')
       }
-
-      return await response.json()
+      return result as OrganizationMember[]
     },
+    enabled: isAdmin && !!organizationId,
   })
 
-  const { mutateAsync: assignDesk } = useMutation({
-    mutationFn: async (data: { deskId: string; userId: string | null }) => {
-      const response = await client.api.desks[':deskId'].assign.$put({
-        param: {
-          deskId: data.deskId,
-        },
+  const moveDeskMutation = useMutation({
+    mutationFn: async (params: { deskId: string; positionMm: number; holdSeconds?: number }) => {
+      const response = await client.api.desks[':deskId'].move.$post({
+        param: { deskId: params.deskId },
         json: {
-          userId: data.userId,
+          positionMm: params.positionMm,
+          holdSeconds: params.holdSeconds,
         },
       })
+      const result = await response.json()
       if (!response.ok) {
-        throw new Error(((await response.json()) as { message: string }).message)
+        throw new Error((result as { message?: string }).message ?? 'Failed to send command')
       }
-      return await response.json()
+      return result
     },
     onSuccess: () => {
-      refetch()
-      toast.success('Desk updated successfully')
+      if (organizationId) {
+        queryClient.invalidateQueries({ queryKey: ['desks', organizationId] })
+        queryClient.invalidateQueries({ queryKey: ['deskStatus', organizationId] })
+      }
+      toast.success('Move command queued')
     },
-    onError: (error) => {
-      toast.error(error.message)
+    onError: (error: unknown) => {
+      toast.error(error instanceof Error ? error.message : 'Failed to send move command')
     },
   })
 
-  if (isLoading)
-    return <div className="text-sm text-muted-foreground text-center py-6">Loading...</div>
+  const bulkCleaningMutation = useMutation({
+    mutationFn: async (params: { positionMm: number }) => {
+      const response = await client.api.desks.cleaning['move-all'].$post({
+        json: { positionMm: params.positionMm },
+      })
+      const result = await response.json()
+      if (!response.ok) {
+        throw new Error(
+          (result as { message?: string }).message ?? 'Failed to trigger cleaning move'
+        )
+      }
+      return result
+    },
+    onSuccess: () => {
+      if (organizationId) {
+        queryClient.invalidateQueries({ queryKey: ['desks', organizationId] })
+      }
+      toast.success('Cleaning move dispatched')
+    },
+    onError: (error: unknown) => {
+      toast.error(error instanceof Error ? error.message : 'Failed to trigger cleaning move')
+    },
+  })
 
-  if (!desks)
-    return <div className="text-sm text-muted-foreground text-center py-6">No desks found</div>
+  const resetOrgMutation = useMutation({
+    mutationFn: async () => {
+      const response = await client.api.desks.debug.reset.$post()
+      const result = await response.json()
+      if (!response.ok) {
+        throw new Error(
+          (result as { message?: string }).message ?? 'Failed to reset organization desks'
+        )
+      }
+      return result
+    },
+    onSuccess: () => {
+      if (organizationId) {
+        queryClient.invalidateQueries({ queryKey: ['desks', organizationId] })
+        queryClient.invalidateQueries({ queryKey: ['deskStatus', organizationId] })
+      }
+      toast.success('Desk data cleared. Run Sync Now to ingest current devices.')
+    },
+    onError: (error: unknown) => {
+      toast.error(error instanceof Error ? error.message : 'Failed to reset organization desks')
+    },
+  })
+
+  const manualSyncMutation = useMutation({
+    mutationFn: async () => {
+      const response = await client.api.desks.sync.$post()
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        throw new Error((result as { message?: string }).message ?? 'Failed to sync desks')
+      }
+      return result
+    },
+    onSuccess: () => {
+      if (organizationId) {
+        queryClient.invalidateQueries({ queryKey: ['deskStatus', organizationId] })
+        queryClient.invalidateQueries({ queryKey: ['desks', organizationId] })
+      }
+      toast.success('Desk sync triggered')
+    },
+    onError: (error: unknown) => {
+      toast.error(error instanceof Error ? error.message : 'Failed to sync desks')
+    },
+  })
+
+  const assignDeskMutation = useMutation({
+    mutationFn: async (params: { deskId: string; userId: string; role?: string }) => {
+      const response = await client.api.desks[':deskId'].assign.$post({
+        param: { deskId: params.deskId },
+        json: { userId: params.userId, role: params.role },
+      })
+      const result = await response.json()
+      if (!response.ok) {
+        throw new Error((result as { message?: string }).message ?? 'Failed to assign user')
+      }
+      return result
+    },
+    onSuccess: () => {
+      if (organizationId) {
+        queryClient.invalidateQueries({ queryKey: ['desks', organizationId] })
+      }
+      toast.success('User assigned to desk')
+    },
+    onError: (error: unknown) => {
+      toast.error(error instanceof Error ? error.message : 'Failed to assign user')
+    },
+  })
+
+  const unassignDeskMutation = useMutation({
+    mutationFn: async (params: { deskId: string; userId: string }) => {
+      const response = await client.api.desks[':deskId'].unassign.$post({
+        param: { deskId: params.deskId },
+        json: { userId: params.userId },
+      })
+      const result = await response.json()
+      if (!response.ok) {
+        throw new Error((result as { message?: string }).message ?? 'Failed to unassign user')
+      }
+      return result
+    },
+    onSuccess: () => {
+      if (organizationId) {
+        queryClient.invalidateQueries({ queryKey: ['desks', organizationId] })
+      }
+      toast.success('User removed from desk')
+    },
+    onError: (error: unknown) => {
+      toast.error(error instanceof Error ? error.message : 'Failed to unassign user')
+    },
+  })
+
+  const playbackSeriesQuery = useQuery({
+    queryKey: ['series', playbackDeskId],
+    queryFn: async () => {
+      if (!playbackDeskId) return { series: [] as DeskSeriesPoint[] }
+      const response = await client.api.desks[':deskId'].series.$get({
+        param: { deskId: playbackDeskId },
+      })
+      const result = await response.json()
+      if (!response.ok) {
+        throw new Error((result as { message?: string }).message ?? 'Failed to load series')
+      }
+      return result as { series: DeskSeriesPoint[] }
+    },
+    enabled: Boolean(playbackDeskId),
+  })
+
+  const status = deskStatusQuery.data
+  const desks = desksQuery.data?.desks ?? []
+
+  // Role-aware filtering and ordering
+  let desksForView = desks
+  if (isEmployee && userId) {
+    desksForView = desksForView.filter((desk) =>
+      (desk.assignedTo ?? []).some((assignment) => assignment.id === userId)
+    )
+  }
+  desksForView = [...desksForView].sort((a, b) => {
+    const aActive = Boolean(a.desired?.commandId)
+    const bActive = Boolean(b.desired?.commandId)
+    if (aActive !== bActive) return aActive ? -1 : 1
+    const aAssigned = (a.assignedTo?.length ?? 0) > 0
+    const bAssigned = (b.assignedTo?.length ?? 0) > 0
+    if (aAssigned !== bAssigned) return aAssigned ? -1 : 1
+    return a.deskId.localeCompare(b.deskId)
+  })
+
+  const selectedDesk = desksForView.find((desk) => desk.deskId === assignModalDeskId)
+
+  // Prepare preset queries per desk (admin/employee only)
+  const presetQueries = useQueries({
+    queries: desksForView.map((deskItem) => ({
+      queryKey: ['deskPresets', deskItem.deskId],
+      queryFn: async () => {
+        const response = await client.api.desks[':deskId'].presets.$get({
+          param: { deskId: deskItem.deskId },
+        })
+        const result = await response.json()
+        if (!response.ok) {
+          throw new Error((result as { message?: string }).message ?? 'Failed to load presets')
+        }
+        return result as { presets: DeskPreset[] }
+      },
+      enabled: (isAdmin || isEmployee) && !!organizationId,
+    })),
+  })
+  const presetMap = new Map<string, DeskPreset[]>()
+  presetQueries.forEach((query, index) => {
+    const deskId = desksForView[index]?.deskId
+    if (deskId) {
+      presetMap.set(deskId, (query.data?.presets ?? []) as DeskPreset[])
+    }
+  })
+
+  const createPresetMutation = useMutation({
+    mutationFn: async (params: {
+      deskId: string
+      name: string
+      heightMm: number
+      isDefault: boolean
+    }) => {
+      const response = await client.api.desks[':deskId'].presets.$post({
+        param: { deskId: params.deskId },
+        json: {
+          name: params.name,
+          heightMm: params.heightMm,
+          isDefault: params.isDefault,
+        },
+      })
+      const result = await response.json()
+      if (!response.ok) {
+        throw new Error((result as { message?: string }).message ?? 'Failed to save preset')
+      }
+      return result
+    },
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['deskPresets', variables.deskId] })
+      toast.success('Preset saved')
+    },
+    onError: (error: unknown) => {
+      toast.error(error instanceof Error ? error.message : 'Failed to save preset')
+    },
+  })
+
+  const createScheduleMutation = useMutation({
+    mutationFn: async (params: {
+      deskId: string
+      presetId: string
+      timeOfDay?: string
+      executeAt?: string
+    }) => {
+      const response = await client.api.desks[':deskId']['preset-schedules'].$post({
+        param: { deskId: params.deskId },
+        json: {
+          presetId: params.presetId,
+          timeOfDay: params.timeOfDay,
+          executeAt: params.executeAt,
+        },
+      })
+      const result = await response.json()
+      if (!response.ok) {
+        throw new Error((result as { message?: string }).message ?? 'Failed to create schedule')
+      }
+      return result
+    },
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['deskSchedules', variables.deskId] })
+      toast.success('Schedule saved')
+    },
+    onError: (error: unknown) => {
+      toast.error(error instanceof Error ? error.message : 'Failed to save schedule')
+    },
+  })
+
+  const deleteScheduleMutation = useMutation({
+    mutationFn: async (params: { deskId: string; scheduleId: string }) => {
+      const response = await client.api.desks[':deskId']['preset-schedules'][':scheduleId'].$delete(
+        {
+          param: { deskId: params.deskId, scheduleId: params.scheduleId },
+        }
+      )
+      const result = await response.json()
+      if (!response.ok) {
+        throw new Error((result as { message?: string }).message ?? 'Failed to delete schedule')
+      }
+      return result
+    },
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['deskSchedules', variables.deskId] })
+      toast.success('Schedule removed')
+    },
+    onError: (error: unknown) => {
+      toast.error(error instanceof Error ? error.message : 'Failed to delete schedule')
+    },
+  })
+
+  const scheduleQueries = useQueries({
+    queries: desksForView.map((deskItem) => ({
+      queryKey: ['deskSchedules', deskItem.deskId],
+      queryFn: async () => {
+        const response = await client.api.desks[':deskId']['preset-schedules'].$get({
+          param: { deskId: deskItem.deskId },
+        })
+        const result = await response.json()
+        if (!response.ok) {
+          throw new Error((result as { message?: string }).message ?? 'Failed to load schedules')
+        }
+        return result as { schedules: DeskPresetSchedule[] }
+      },
+      enabled: (isAdmin || isEmployee) && !!organizationId,
+    })),
+  })
+  const scheduleMap = new Map<string, DeskPresetSchedule[]>()
+  scheduleQueries.forEach((query, index) => {
+    const deskId = desksForView[index]?.deskId
+    if (deskId) {
+      scheduleMap.set(deskId, (query.data?.schedules ?? []) as DeskPresetSchedule[])
+    }
+  })
+
+  const canSync = Boolean(status?.configured)
+
+  const openScheduleDialog = (deskId: string, presets: DeskPreset[]) => {
+    if (!presets.length) {
+      toast.error('Create a preset first')
+      return
+    }
+    setScheduleModalDeskId(deskId)
+  }
 
   return (
-    <div className="space-y-4 max-w-4xl">
-      <div className="flex items-center justify-between">
+    <div className="space-y-4">
+      <div className="flex items-center justify-between mr-6">
         <h2 className="text-xl font-semibold">Desks</h2>
 
-        <Button className="mr-6" variant="outline" size="sm" onClick={() => refetch()}>
-          <RefreshCcw className="h-4 w-4" />
-          Refresh
-        </Button>
+        <div className="flex flex-col gap-4 items-end">
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => desksQuery.refetch()}
+              disabled={desksQuery.isFetching}
+            >
+              <RefreshCw className={cn('h-4 w-4 mr-2', desksQuery.isFetching && 'animate-spin')} />
+              Refresh
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => manualSyncMutation.mutateAsync().catch(() => undefined)}
+              disabled={!canSync || manualSyncMutation.isPending}
+            >
+              <ServerCog className="h-4 w-4 mr-2" />
+              Sync Now
+            </Button>
+            {isAdmin && (
+              <Button
+                size="sm"
+                variant="destructive"
+                disabled={resetOrgMutation.isPending}
+                onClick={() => {
+                  if (
+                    !window.confirm('This will delete all desk data for this workspace. Continue?')
+                  ) {
+                    return
+                  }
+                  resetOrgMutation.mutate()
+                }}
+              >
+                Reset desks
+              </Button>
+            )}
+            <Button asChild size="sm" variant="secondary">
+              <Link to="/analytics">Analytics</Link>
+            </Button>
+          </div>
+        </div>
       </div>
 
-      <div className="space-y-4">
-        {desks.map((desk) => (
-          <Card key={desk.id} className="shadow-none">
-            <CardHeader>
-              <div className="flex items-center justify-between">
-                <div>
-                  <div className="flex items-center gap-3">
-                    <CardTitle>{desk.name}</CardTitle>
-                    <div className="flex items-center gap-2">
-                      <Circle
-                        className={cn(
-                          'h-2 w-2 fill-current',
-                          desk.status?.toLowerCase() === 'normal'
-                            ? 'text-green-500'
-                            : 'text-red-500'
-                        )}
-                      />
-                      <div>
-                        <p className="text-sm font-medium">{desk.status}</p>
-                      </div>
-                    </div>
-                  </div>
-                  <CardDescription>{desk.manufacturer} mm</CardDescription>
-                </div>
+      <div className="relative">
+        <div className="py-2 px-6 space-y-6">
+          {isCleaner && (
+            <CleaningControls
+              onBulkMove={(positionMm) => bulkCleaningMutation.mutate({ positionMm })}
+              isPending={bulkCleaningMutation.isPending}
+            />
+          )}
 
-                <div className="relative">
-                  <Select
-                    onValueChange={(value) => {
-                      assignDesk({ deskId: desk.id, userId: value })
-                    }}
-                    value={desk.userId ?? ''}
-                  >
-                    <SelectTrigger className="w-52 h-8 shadow-none">
-                      <SelectValue placeholder="Assign user" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {members?.map((user) => (
-                        <SelectItem key={user.userId} value={user.userId}>
-                          <Avatar className="w-6 h-6">
-                            <AvatarFallback className="bg-black text-white">
-                              <p className="text-xs">{user.name.charAt(0)}</p>
-                            </AvatarFallback>
-                          </Avatar>
-                          {user.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  {desk.userId && (
-                    <Button
-                      variant="outline"
-                      size="icon"
-                      className="absolute right-0 top-0 shadow-none"
-                      onClick={() => assignDesk({ deskId: desk.id, userId: null })}
-                    >
-                      <X className="h-4 w-4" />
-                    </Button>
-                  )}
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div>
-                <p className="text-sm ">
-                  <span className="font-medium">Height:</span> {desk.positionMm} mm
-                </p>
-                <p className="text-sm ">
-                  <span className="font-medium">First registered:</span>{' '}
-                  {formatDate(desk.createdAt, 'MMM d, yyyy HH:mm')}
-                </p>
-              </div>
-            </CardContent>
-          </Card>
-        ))}
+          <WiFi2BleBoxStatus
+            status={status}
+            hasOrganization={Boolean(session?.user.organization)}
+          />
+
+          <DeskInventoryTable
+            desks={desksForView}
+            canSync={canSync}
+            commandDrafts={commandDrafts}
+            lockCommands={lockCommand}
+            presetMap={presetMap}
+            scheduleMap={scheduleMap}
+            isAdmin={isAdmin}
+            isEmployee={isEmployee}
+            organizationId={organizationId}
+            minHeightDefault={MIN_HEIGHT_DEFAULT}
+            maxHeightDefault={MAX_HEIGHT_DEFAULT}
+            activeCommandWindowMs={ACTIVE_COMMAND_WINDOW_MS}
+            eventValidityMs={EVENT_VALIDITY_MS}
+            onCommandDraftChange={updateCommandDraft}
+            onLockCommandChange={updateLockCommand}
+            onMoveDesk={(params) => moveDeskMutation.mutate(params)}
+            onCreatePreset={(params) => createPresetMutation.mutate(params)}
+            onDeleteSchedule={(params) => deleteScheduleMutation.mutate(params)}
+            onOpenAssignModal={setAssignModalDeskId}
+            onOpenScheduleDialog={openScheduleDialog}
+            onOpenPlayback={setPlaybackDeskId}
+            isMoving={moveDeskMutation.isPending}
+            isDeletingSchedule={deleteScheduleMutation.isPending}
+          />
+        </div>
+
+        {isAdmin && (
+          <AssignmentDialog
+            isOpen={Boolean(assignModalDeskId)}
+            onClose={() => setAssignModalDeskId(null)}
+            desk={selectedDesk}
+            members={membersQuery.data ?? []}
+            onAssign={(params) => assignDeskMutation.mutate(params)}
+            onUnassign={(params) => unassignDeskMutation.mutate(params)}
+            isAssigning={assignDeskMutation.isPending}
+            isUnassigning={unassignDeskMutation.isPending}
+          />
+        )}
+
+        <PlaybackDialog
+          isOpen={Boolean(playbackDeskId)}
+          onClose={() => setPlaybackDeskId(null)}
+          deskId={playbackDeskId}
+          series={playbackSeriesQuery.data?.series}
+          isLoading={playbackSeriesQuery.isLoading}
+        />
+
+        <ScheduleDialog
+          isOpen={Boolean(scheduleModalDeskId)}
+          onClose={() => setScheduleModalDeskId(null)}
+          deskId={scheduleModalDeskId}
+          presets={presetMap.get(scheduleModalDeskId ?? '') ?? []}
+          onCreateSchedule={(params) => createScheduleMutation.mutateAsync(params)}
+          isPending={createScheduleMutation.isPending}
+        />
       </div>
     </div>
   )

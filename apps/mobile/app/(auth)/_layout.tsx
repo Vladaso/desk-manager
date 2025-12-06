@@ -1,6 +1,7 @@
 import { Redirect, SplashScreen, Stack, usePathname } from 'expo-router'
 import { useAuth } from '../../lib/providers/auth-provider'
 import { useEffect } from 'react'
+import DesksProvider from '@/lib/providers/desks-provider'
 
 export default function AuthLayout() {
   const { user, isLoading } = useAuth()
@@ -29,9 +30,11 @@ export default function AuthLayout() {
   }
 
   return (
-    <Stack screenOptions={{ headerShown: false }} initialRouteName="(tabs)">
-      <Stack.Screen name="account/index" />
-      <Stack.Screen name="office-map/index" options={{ presentation: 'containedModal' }} />
-    </Stack>
+    <DesksProvider>
+      <Stack screenOptions={{ headerShown: false }} initialRouteName="(tabs)">
+        <Stack.Screen name="account/index" />
+        <Stack.Screen name="office-map/index" options={{ presentation: 'containedModal' }} />
+      </Stack>
+    </DesksProvider>
   )
 }
