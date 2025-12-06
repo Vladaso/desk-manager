@@ -7,6 +7,17 @@ import { UserProfileMenu } from '@/components/home/user-profile-menu'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 
+type DeskCommandSummary = {
+  id: string
+  deskId: string
+  status: string
+  payload?: Record<string, unknown>
+  errorCode?: string | null
+  errorMessage?: string | null
+  updatedAt?: string
+  createdAt: string
+}
+
 type DeskTwinSnapshot = {
   deskId: string
   reported: {
@@ -14,6 +25,8 @@ type DeskTwinSnapshot = {
     status: string
     online: boolean
   }
+  updatedAt?: string
+  latestCommand?: DeskCommandSummary | null
 }
 
 type DeskListResponse = {
@@ -63,13 +76,16 @@ function Desks3DPage() {
       if (!response.ok) {
         throw new Error((result as { message?: string }).message ?? 'Failed to load desks')
       }
-      const desks = (result as DeskListResponse).desks.map((d) => ({
-        deskId: d.deskId,
+      const payload = result as { desks: any[] }
+      const desks: DeskTwinSnapshot[] = (payload.desks ?? []).map((d) => ({
+        deskId: d.deskId as string,
         reported: {
-          positionMm: d.reported.positionMm,
-          status: d.reported.status,
-          online: d.reported.online,
+          positionMm: Number(d.reported?.positionMm ?? 0),
+          status: String(d.reported?.status ?? 'Unknown'),
+          online: Boolean(d.reported?.online),
         },
+        updatedAt: d.updatedAt as string | undefined,
+        latestCommand: (d.latestCommand ?? null) as DeskCommandSummary | null,
       }))
       return { desks }
     },
@@ -205,18 +221,29 @@ function Desks3DPage() {
     ? (desks.find((d) => d.deskId === selectedDeskId) ?? null)
     : null
 
+  const selectedPlaybackHeightMm =
+    mode === 'playback' && timeline && selectedDesk
+      ? (() => {
+          const heights = timeline.heightsByDesk[selectedDesk.deskId]
+          if (!heights || !heights.length) return null
+          const idx = Math.min(currentFrame, heights.length - 1)
+          return heights[idx]
+        })()
+      : null
+
   return (
     <div className="relative min-h-screen bg-muted/30">
       <div className="absolute top-4 right-4 z-10">
         <UserProfileMenu />
       </div>
-      <div className="max-w-7xl mx-auto py-6 px-4 space-y-4">
+      <div className="max-w-screen-2xl mx-auto py-6 px-4 space-y-4">
         <div className="flex items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-semibold text-foreground">3D Desk View</h1>
-            <p className="text-sm text-muted-foreground">
-              Visualize desk heights and motion in 3D. Drag to rotate, scroll to zoom.
-            </p>
+              <p className="text-sm text-muted-foreground">
+                Visualize desk heights and motion in 3D. Drag to rotate, right-drag or scroll to
+                zoom.
+              </p>
           </div>
           <Link to="/desks" className="text-sm text-primary hover:underline">
             ← Back to Desk Telemetry
@@ -292,44 +319,62 @@ function Desks3DPage() {
           </Card>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-[minmax(0,3fr)_minmax(0,1fr)] gap-4">
-          <div className="h-[640px] rounded-lg border border-border bg-background overflow-hidden">
+          <div className="grid grid-cols-1 md:grid-cols-[minmax(0,3fr)_minmax(0,1fr)] gap-4">
+            <div className="h-[80vh] min-h-[540px] rounded-lg border border-border bg-background overflow-hidden">
             <Canvas camera={{ position: [0, 6, 10], fov: 55 }} shadows>
               <color attach="background" args={['#f5f5f5']} />
-              <ambientLight intensity={0.4} />
-              <directionalLight position={[5, 10, 5]} intensity={0.8} castShadow />
+              <ambientLight intensity={0.5} />
+                <directionalLight
+                  position={[10, 20, 10]}
+                  intensity={0.9}
+                  castShadow
+                  shadow-mapSize-width={1024}
+                  shadow-mapSize-height={1024}
+                  shadow-camera-left={-40}
+                  shadow-camera-right={40}
+                  shadow-camera-top={40}
+                  shadow-camera-bottom={-40}
+                />
               <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.01, 0]} receiveShadow>
                 <planeGeometry args={[grid.planeWidth || 20, grid.planeDepth || 20]} />
                 <meshStandardMaterial color="#e5e7eb" />
               </mesh>
-              <SimpleOrbitControls />
-              {desks.map((desk) => {
-                const layout = grid.positions[desk.deskId] ?? { x: 0, z: 0 }
-                let heightMm = desk.reported.positionMm
-                let collisionNow = false
-                if (mode === 'playback' && timeline) {
-                  const heights = timeline.heightsByDesk[desk.deskId]
-                  const collisions = timeline.collisionsByDesk[desk.deskId]
-                  if (heights && heights.length) {
-                    const idx = Math.min(currentFrame, heights.length - 1)
-                    heightMm = heights[idx]
-                    collisionNow = collisions?.[idx] ?? false
+                <SimpleOrbitControls />
+                {desks.map((desk) => {
+                  const layout = grid.positions[desk.deskId] ?? { x: 0, z: 0 }
+                  let heightMm = desk.reported.positionMm
+                  let collisionNow = false
+                  if (mode === 'playback' && timeline) {
+                    const heights = timeline.heightsByDesk[desk.deskId]
+                    const collisions = timeline.collisionsByDesk[desk.deskId]
+                    if (heights && heights.length) {
+                      const idx = Math.min(currentFrame, heights.length - 1)
+                      heightMm = heights[idx]
+                      collisionNow = collisions?.[idx] ?? false
+                    }
                   }
-                }
-                return (
-                  <DeskMesh
-                    key={desk.deskId}
-                    layoutX={layout.x}
-                    layoutZ={layout.z}
-                    heightMm={heightMm}
-                    status={desk.reported.status}
-                    online={desk.reported.online}
-                    collision={collisionNow}
-                    isSelected={desk.deskId === selectedDeskId}
-                    onClick={() => setSelectedDeskId(desk.deskId)}
-                  />
-                )
-              })}
+
+                  const latestCmd = desk.latestCommand
+                  const errorCode = (latestCmd?.errorCode ?? '').toLowerCase()
+                  const hasConflict =
+                    latestCmd?.status === 'failed' &&
+                    (errorCode === 'superseded' || errorCode === 'overridden_by_local')
+
+                  return (
+                    <DeskMesh
+                      key={desk.deskId}
+                      layoutX={layout.x}
+                      layoutZ={layout.z}
+                      heightMm={heightMm}
+                      status={desk.reported.status}
+                      online={desk.reported.online}
+                      collision={collisionNow}
+                      hasConflict={hasConflict}
+                      isSelected={desk.deskId === selectedDeskId}
+                      onClick={() => setSelectedDeskId(desk.deskId)}
+                    />
+                  )
+                })}
             </Canvas>
           </div>
 
@@ -342,11 +387,11 @@ function Desks3DPage() {
                 )}
               </div>
               <CardContent className="text-sm space-y-1">
-                {selectedDesk ? (
-                  <>
-                    <div>
-                      <span className="font-medium">Desk ID:</span>{' '}
-                      <span className="font-mono break-all">{selectedDesk.deskId}</span>
+                  {selectedDesk ? (
+                    <>
+                      <div>
+                        <span className="font-medium">Desk ID:</span>{' '}
+                        <span className="font-mono break-all">{selectedDesk.deskId}</span>
                     </div>
                     <div>
                       <span className="font-medium">Status:</span>{' '}
@@ -356,15 +401,50 @@ function Desks3DPage() {
                       <span className="font-medium">Online:</span>{' '}
                       <span>{selectedDesk.reported.online ? 'Yes' : 'No'}</span>
                     </div>
-                    <div>
-                      <span className="font-medium">Height:</span>{' '}
-                      <span>{selectedDesk.reported.positionMm} mm</span>
-                    </div>
-                    {mode === 'playback' && currentTime && (
-                      <div className="text-xs text-muted-foreground">
-                        Playback time: {currentTime}
+                      <div>
+                        <span className="font-medium">Height:</span>{' '}
+                        <span>
+                          {selectedPlaybackHeightMm ?? selectedDesk.reported.positionMm} mm
+                        </span>
                       </div>
-                    )}
+                      {selectedDesk.latestCommand && (
+                        <div className="pt-2 mt-1 border-t text-xs space-y-0.5">
+                          <p className="font-semibold">Latest command</p>
+                          <p>
+                            Status:{' '}
+                            <span className="font-mono">
+                              {selectedDesk.latestCommand.status ?? 'unknown'}
+                            </span>
+                          </p>
+                          {selectedDesk.latestCommand.errorCode && (
+                            <p className="text-destructive">
+                              Error: {selectedDesk.latestCommand.errorCode}
+                              {selectedDesk.latestCommand.errorMessage
+                                ? ` \u2013 ${selectedDesk.latestCommand.errorMessage}`
+                                : ''}
+                            </p>
+                          )}
+                        </div>
+                      )}
+                      {mode === 'playback' && currentTime && (
+                        <div className="text-xs text-muted-foreground">
+                          Playback time: {currentTime}
+                        </div>
+                      )}
+                      {selectedDesk.updatedAt && (
+                        <div className="text-xs text-muted-foreground">
+                          Twin updated:{' '}
+                          {new Date(selectedDesk.updatedAt).toLocaleTimeString()}
+                        </div>
+                      )}
+                      <div className="pt-2">
+                        <a
+                          href={`/desks?deskId=${encodeURIComponent(selectedDesk.deskId)}`}
+                          className="text-xs text-primary hover:underline"
+                        >
+                          Open in Desk Telemetry
+                        </a>
+                      </div>
                   </>
                 ) : (
                   <p className="text-muted-foreground text-sm">
@@ -387,6 +467,7 @@ type DeskMeshProps = {
   status: string
   online: boolean
   collision: boolean
+  hasConflict: boolean
   isSelected: boolean
   onClick: () => void
 }
@@ -398,6 +479,7 @@ function DeskMesh({
   status,
   online,
   collision,
+  hasConflict,
   isSelected,
   onClick,
 }: DeskMeshProps) {
@@ -435,16 +517,25 @@ function DeskMesh({
     return (clamped - MIN_HEIGHT_MM) / (MAX_HEIGHT_MM - MIN_HEIGHT_MM)
   })()
 
-  const tableLift = 0.3 + normalized * 1.0
+  // Map height to world units so low desks are clearly above ground,
+  // but the visual difference between min and max is not exaggerated.
+  const minWorldHeight = 0.7
+  const maxWorldHeight = 1.1
+  const tableLift = minWorldHeight + normalized * (maxWorldHeight - minWorldHeight)
   const legHeight = tableLift
 
+  // Height-based color gradient for normal desks, with overrides for status.
+  const heightHue = 210 - 90 * normalized // 210≈blue, 120≈green, 120‑ish at max
+  const heightColor = `hsl(${heightHue}, 55%, 55%)`
+
+  // State-driven colors: grey (offline), red (collision), purple (command conflict), blue (normal)
   const color = !online
     ? '#9ca3af'
-    : collision
+    : collision || status === 'Collision'
       ? '#dc2626'
-      : status === 'Collision'
-        ? '#f97316'
-        : '#9ca3af'
+      : hasConflict
+        ? '#7c3aed'
+        : heightColor
 
   const outlineColor = isSelected ? '#10b981' : undefined
 
@@ -468,6 +559,14 @@ function DeskMesh({
         <boxGeometry args={[0.06, legHeight, 0.06]} />
         <meshStandardMaterial color="#4b5563" />
       </mesh>
+      <mesh position={[-0.5, legHeight / 2, 0.3]} receiveShadow>
+        <boxGeometry args={[0.06, legHeight, 0.06]} />
+        <meshStandardMaterial color="#4b5563" />
+      </mesh>
+      <mesh position={[0.5, legHeight / 2, 0.3]} receiveShadow>
+        <boxGeometry args={[0.06, legHeight, 0.06]} />
+        <meshStandardMaterial color="#4b5563" />
+      </mesh>
     </group>
   )
 }
@@ -476,6 +575,7 @@ function SimpleOrbitControls() {
   const { camera, gl } = useThree()
   const state = useRef({
     rotating: false,
+    zooming: false,
     lastX: 0,
     lastY: 0,
     theta: 0,
@@ -485,27 +585,38 @@ function SimpleOrbitControls() {
 
   useEffect(() => {
     const handleDown = (event: MouseEvent) => {
-      state.current.rotating = true
+      if (event.button === 0) {
+        state.current.rotating = true
+        state.current.zooming = false
+      } else if (event.button === 2) {
+        state.current.zooming = true
+        state.current.rotating = false
+      }
       state.current.lastX = event.clientX
       state.current.lastY = event.clientY
     }
 
     const handleUp = () => {
       state.current.rotating = false
+      state.current.zooming = false
     }
 
     const handleMove = (event: MouseEvent) => {
-      if (!state.current.rotating) return
       const dx = event.clientX - state.current.lastX
       const dy = event.clientY - state.current.lastY
       state.current.lastX = event.clientX
       state.current.lastY = event.clientY
-      state.current.theta -= dx * 0.005
-      state.current.phi -= dy * 0.005
-      const minPhi = 0.1
-      const maxPhi = Math.PI - 0.1
-      if (state.current.phi < minPhi) state.current.phi = minPhi
-      if (state.current.phi > maxPhi) state.current.phi = maxPhi
+      if (state.current.rotating) {
+        state.current.theta -= dx * 0.005
+        state.current.phi -= dy * 0.005
+        const minPhi = 0.1
+        const maxPhi = Math.PI - 0.1
+        if (state.current.phi < minPhi) state.current.phi = minPhi
+        if (state.current.phi > maxPhi) state.current.phi = maxPhi
+      } else if (state.current.zooming) {
+        const nextRadius = state.current.radius + dy * 0.02
+        state.current.radius = Math.min(30, Math.max(4, nextRadius))
+      }
     }
 
     const handleWheel = (event: WheelEvent) => {
@@ -513,14 +624,20 @@ function SimpleOrbitControls() {
       state.current.radius = Math.min(30, Math.max(4, nextRadius))
     }
 
+    const handleContextMenu = (event: MouseEvent) => {
+      event.preventDefault()
+    }
+
     const element = gl.domElement
     element.addEventListener('mousedown', handleDown)
+    element.addEventListener('contextmenu', handleContextMenu)
     window.addEventListener('mouseup', handleUp)
     window.addEventListener('mousemove', handleMove)
     element.addEventListener('wheel', handleWheel)
 
     return () => {
       element.removeEventListener('mousedown', handleDown)
+      element.removeEventListener('contextmenu', handleContextMenu)
       window.removeEventListener('mouseup', handleUp)
       window.removeEventListener('mousemove', handleMove)
       element.removeEventListener('wheel', handleWheel)
