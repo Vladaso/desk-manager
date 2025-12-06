@@ -33,6 +33,16 @@ type DeskListResponse = {
   desks: DeskTwinSnapshot[]
 }
 
+type DeskStatusResponse = {
+  configured: boolean
+  wifiBleBoxUrl?: string | null
+  lastSyncedAt?: string | null
+  status?: string | null
+  polling?: boolean
+  deskCount?: number
+  pollIntervalSeconds?: number
+}
+
 type DeskSeriesPoint = {
   occurredAt: string
   positionMm: number
@@ -52,12 +62,44 @@ export const Route = createFileRoute('/desks-3d')({
 
 const MIN_HEIGHT_MM = 680
 const MAX_HEIGHT_MM = 1320
+const ACTIVE_COMMAND_WINDOW_MS = 30_000
+
+function getCommandDisplayStatus(cmd?: DeskCommandSummary | null) {
+  if (!cmd) return 'idle'
+  let status = cmd.status ?? 'idle'
+  const timestamp = cmd.updatedAt ?? cmd.createdAt
+  if (status === 'running' && timestamp) {
+    const age = Date.now() - new Date(timestamp).getTime()
+    const isRecent = age <= ACTIVE_COMMAND_WINDOW_MS
+    if (!isRecent) {
+      status = 'idle'
+    }
+  }
+  return status
+}
+
+function isRecentCommandConflict(cmd?: DeskCommandSummary | null) {
+  if (!cmd) return false
+  if (cmd.status !== 'failed') return false
+  const timestamp = cmd.updatedAt ?? cmd.createdAt
+  if (!timestamp) return false
+  const age = Date.now() - new Date(timestamp).getTime()
+  if (age > ACTIVE_COMMAND_WINDOW_MS) return false
+  const code = (cmd.errorCode ?? '').toLowerCase()
+  return (
+    code === 'superseded' ||
+    code === 'overridden_by_local' ||
+    code === 'collision' ||
+    code === 'timeout'
+  )
+}
 
 function Desks3DPage() {
   const [mode, setMode] = useState<'live' | 'playback'>('live')
   const [timeline, setTimeline] = useState<Timeline | null>(null)
   const [currentFrame, setCurrentFrame] = useState(0)
   const [playing, setPlaying] = useState(false)
+  const [search, setSearch] = useState('')
   const [selectedDeskId, setSelectedDeskId] = useState<string | null>(() => {
     if (typeof window === 'undefined') return null
     try {
@@ -66,6 +108,18 @@ function Desks3DPage() {
     } catch {
       return null
     }
+  })
+
+  const statusQuery = useQuery<DeskStatusResponse>({
+    queryKey: ['deskStatus-3d'],
+    queryFn: async () => {
+      const response = await client.api.desks.status.$get()
+      const result = await response.json()
+      if (!response.ok) {
+        throw new Error((result as { message?: string }).message ?? 'Failed to load status')
+      }
+      return result as DeskStatusResponse
+    },
   })
 
   const desksQuery = useQuery<DeskListResponse>({
@@ -209,6 +263,10 @@ function Desks3DPage() {
 
   const desks = desksQuery.data?.desks ?? []
   const label = mode === 'live' ? 'Live' : 'Playback'
+  const status = statusQuery.data
+  const lastSyncedText = status?.lastSyncedAt
+    ? new Date(status.lastSyncedAt).toLocaleTimeString()
+    : 'Never'
 
   const currentTime =
     mode === 'playback' && timeline && timeline.frameTimes.length
@@ -222,14 +280,32 @@ function Desks3DPage() {
     : null
 
   const selectedPlaybackHeightMm =
-    mode === 'playback' && timeline && selectedDesk
-      ? (() => {
+      mode === 'playback' && timeline && selectedDesk
+        ? (() => {
           const heights = timeline.heightsByDesk[selectedDesk.deskId]
           if (!heights || !heights.length) return null
           const idx = Math.min(currentFrame, heights.length - 1)
-          return heights[idx]
-        })()
-      : null
+            return heights[idx]
+          })()
+        : null
+
+  const selectedDisplayStatus = selectedDesk
+    ? getCommandDisplayStatus(selectedDesk.latestCommand)
+    : 'idle'
+
+  const focusTarget =
+    selectedDeskId && grid.positions[selectedDeskId]
+      ? grid.positions[selectedDeskId]
+      : { x: 0, z: 0 }
+
+  const handleSearchSubmit = () => {
+    const term = search.trim().toLowerCase()
+    if (!term) return
+    const match = desks.find((d) => d.deskId.toLowerCase().includes(term))
+    if (match) {
+      setSelectedDeskId(match.deskId)
+    }
+  }
 
   return (
     <div className="relative min-h-screen bg-muted/30">
@@ -240,10 +316,9 @@ function Desks3DPage() {
         <div className="flex items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-semibold text-foreground">3D Desk View</h1>
-              <p className="text-sm text-muted-foreground">
-                Visualize desk heights and motion in 3D. Drag to rotate, right-drag or scroll to
-                zoom.
-              </p>
+            <p className="text-sm text-muted-foreground">
+              Visualize desk heights and motion in 3D. Drag to rotate, right-drag or scroll to zoom.
+            </p>
           </div>
           <Link to="/desks" className="text-sm text-primary hover:underline">
             ← Back to Desk Telemetry
@@ -264,6 +339,40 @@ function Desks3DPage() {
               )}
             </CardContent>
           </Card>
+
+          <form
+            className="flex items-center gap-2"
+            onSubmit={(event) => {
+              event.preventDefault()
+              handleSearchSubmit()
+            }}
+          >
+            <input
+              type="text"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search desk ID"
+              className="h-8 w-44 rounded border border-input bg-background px-2 text-xs"
+            />
+            <Button type="submit" size="sm" variant="outline">
+              Find
+            </Button>
+          </form>
+
+          {status && (
+            <Card className="px-3 py-2">
+              <CardContent className="flex flex-col gap-1 px-0 py-0 text-xs">
+                <span>
+                  <span className="text-muted-foreground">WiFi2BLE:</span>{' '}
+                  <span className="font-medium">{status.status ?? 'unknown'}</span>
+                </span>
+                <span className="text-muted-foreground">
+                  Last sync <span className="font-mono">{lastSyncedText}</span> · Poll{' '}
+                  {status.pollIntervalSeconds ?? 5}s · Desks {status.deskCount ?? 0}
+                </span>
+              </CardContent>
+            </Card>
+          )}
 
           <Button
             size="sm"
@@ -319,62 +428,59 @@ function Desks3DPage() {
           </Card>
         )}
 
-          <div className="grid grid-cols-1 md:grid-cols-[minmax(0,3fr)_minmax(0,1fr)] gap-4">
-            <div className="h-[80vh] min-h-[540px] rounded-lg border border-border bg-background overflow-hidden">
+        <div className="grid grid-cols-1 md:grid-cols-[minmax(0,3fr)_minmax(0,1fr)] gap-4">
+          <div className="h-[80vh] min-h-[540px] rounded-lg border border-border bg-background overflow-hidden">
             <Canvas camera={{ position: [0, 6, 10], fov: 55 }} shadows>
               <color attach="background" args={['#f5f5f5']} />
               <ambientLight intensity={0.5} />
-                <directionalLight
-                  position={[10, 20, 10]}
-                  intensity={0.9}
-                  castShadow
-                  shadow-mapSize-width={1024}
-                  shadow-mapSize-height={1024}
-                  shadow-camera-left={-40}
-                  shadow-camera-right={40}
-                  shadow-camera-top={40}
-                  shadow-camera-bottom={-40}
-                />
+              <directionalLight
+                position={[10, 20, 10]}
+                intensity={0.9}
+                castShadow
+                shadow-mapSize-width={1024}
+                shadow-mapSize-height={1024}
+                shadow-camera-left={-40}
+                shadow-camera-right={40}
+                shadow-camera-top={40}
+                shadow-camera-bottom={-40}
+              />
               <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.01, 0]} receiveShadow>
                 <planeGeometry args={[grid.planeWidth || 20, grid.planeDepth || 20]} />
                 <meshStandardMaterial color="#e5e7eb" />
               </mesh>
-                <SimpleOrbitControls />
-                {desks.map((desk) => {
-                  const layout = grid.positions[desk.deskId] ?? { x: 0, z: 0 }
-                  let heightMm = desk.reported.positionMm
-                  let collisionNow = false
-                  if (mode === 'playback' && timeline) {
-                    const heights = timeline.heightsByDesk[desk.deskId]
-                    const collisions = timeline.collisionsByDesk[desk.deskId]
-                    if (heights && heights.length) {
-                      const idx = Math.min(currentFrame, heights.length - 1)
-                      heightMm = heights[idx]
-                      collisionNow = collisions?.[idx] ?? false
-                    }
+              <SimpleOrbitControls targetX={focusTarget.x} targetZ={focusTarget.z} />
+              {desks.map((desk) => {
+                const layout = grid.positions[desk.deskId] ?? { x: 0, z: 0 }
+                let heightMm = desk.reported.positionMm
+                let collisionNow = false
+                if (mode === 'playback' && timeline) {
+                  const heights = timeline.heightsByDesk[desk.deskId]
+                  const collisions = timeline.collisionsByDesk[desk.deskId]
+                  if (heights && heights.length) {
+                    const idx = Math.min(currentFrame, heights.length - 1)
+                    heightMm = heights[idx]
+                    collisionNow = collisions?.[idx] ?? false
                   }
+                }
 
-                  const latestCmd = desk.latestCommand
-                  const errorCode = (latestCmd?.errorCode ?? '').toLowerCase()
-                  const hasConflict =
-                    latestCmd?.status === 'failed' &&
-                    (errorCode === 'superseded' || errorCode === 'overridden_by_local')
+                const latestCmd = desk.latestCommand
+                const hasConflict = isRecentCommandConflict(latestCmd)
 
-                  return (
-                    <DeskMesh
-                      key={desk.deskId}
-                      layoutX={layout.x}
-                      layoutZ={layout.z}
-                      heightMm={heightMm}
-                      status={desk.reported.status}
-                      online={desk.reported.online}
-                      collision={collisionNow}
-                      hasConflict={hasConflict}
-                      isSelected={desk.deskId === selectedDeskId}
-                      onClick={() => setSelectedDeskId(desk.deskId)}
-                    />
-                  )
-                })}
+                return (
+                  <DeskMesh
+                    key={desk.deskId}
+                    layoutX={layout.x}
+                    layoutZ={layout.z}
+                    heightMm={heightMm}
+                    status={desk.reported.status}
+                    online={desk.reported.online}
+                    collision={collisionNow}
+                    hasConflict={hasConflict}
+                    isSelected={desk.deskId === selectedDeskId}
+                    onClick={() => setSelectedDeskId(desk.deskId)}
+                  />
+                )
+              })}
             </Canvas>
           </div>
 
@@ -387,64 +493,64 @@ function Desks3DPage() {
                 )}
               </div>
               <CardContent className="text-sm space-y-1">
-                  {selectedDesk ? (
-                    <>
-                      <div>
-                        <span className="font-medium">Desk ID:</span>{' '}
-                        <span className="font-mono break-all">{selectedDesk.deskId}</span>
+                {selectedDesk ? (
+                  <>
+                    <div>
+                      <span className="font-medium">Desk ID:</span>{' '}
+                      <span className="font-mono break-all">{selectedDesk.deskId}</span>
                     </div>
                     <div>
                       <span className="font-medium">Status:</span>{' '}
-                      <span>{selectedDesk.reported.status}</span>
+                      <span className="font-mono">{selectedDisplayStatus}</span>
                     </div>
                     <div>
                       <span className="font-medium">Online:</span>{' '}
                       <span>{selectedDesk.reported.online ? 'Yes' : 'No'}</span>
                     </div>
-                      <div>
-                        <span className="font-medium">Height:</span>{' '}
-                        <span>
-                          {selectedPlaybackHeightMm ?? selectedDesk.reported.positionMm} mm
-                        </span>
-                      </div>
-                      {selectedDesk.latestCommand && (
-                        <div className="pt-2 mt-1 border-t text-xs space-y-0.5">
-                          <p className="font-semibold">Latest command</p>
-                          <p>
-                            Status:{' '}
-                            <span className="font-mono">
-                              {selectedDesk.latestCommand.status ?? 'unknown'}
-                            </span>
+                    <div>
+                      <span className="font-medium">Height:</span>{' '}
+                      <span>{selectedPlaybackHeightMm ?? selectedDesk.reported.positionMm} mm</span>
+                    </div>
+                    {selectedDesk.latestCommand && (
+                      <div className="pt-2 mt-1 border-t text-xs space-y-0.5">
+                        <p className="font-semibold">Latest command</p>
+                        <p>
+                          Status:{' '}
+                          <span className="font-mono">
+                            {getCommandDisplayStatus(selectedDesk.latestCommand)}
+                          </span>
+                        </p>
+                        {selectedDesk.latestCommand.errorCode && (
+                          <p className="text-destructive">
+                            Error: {selectedDesk.latestCommand.errorCode}
+                            {selectedDesk.latestCommand.errorMessage
+                              ? ` \u2013 ${selectedDesk.latestCommand.errorMessage}`
+                              : ''}
                           </p>
-                          {selectedDesk.latestCommand.errorCode && (
-                            <p className="text-destructive">
-                              Error: {selectedDesk.latestCommand.errorCode}
-                              {selectedDesk.latestCommand.errorMessage
-                                ? ` \u2013 ${selectedDesk.latestCommand.errorMessage}`
-                                : ''}
-                            </p>
-                          )}
-                        </div>
-                      )}
-                      {mode === 'playback' && currentTime && (
-                        <div className="text-xs text-muted-foreground">
-                          Playback time: {currentTime}
-                        </div>
-                      )}
-                      {selectedDesk.updatedAt && (
-                        <div className="text-xs text-muted-foreground">
-                          Twin updated:{' '}
-                          {new Date(selectedDesk.updatedAt).toLocaleTimeString()}
-                        </div>
-                      )}
-                      <div className="pt-2">
-                        <a
-                          href={`/desks?deskId=${encodeURIComponent(selectedDesk.deskId)}`}
-                          className="text-xs text-primary hover:underline"
-                        >
-                          Open in Desk Telemetry
-                        </a>
+                        )}
+                        {isRecentCommandConflict(selectedDesk.latestCommand) && (
+                          <p className="text-destructive font-semibold">Conflict detected</p>
+                        )}
                       </div>
+                    )}
+                    {mode === 'playback' && currentTime && (
+                      <div className="text-xs text-muted-foreground">
+                        Playback time: {currentTime}
+                      </div>
+                    )}
+                    {selectedDesk.updatedAt && (
+                      <div className="text-xs text-muted-foreground">
+                        Twin updated: {new Date(selectedDesk.updatedAt).toLocaleTimeString()}
+                      </div>
+                    )}
+                    <div className="pt-2">
+                      <a
+                        href={`/desks?deskId=${encodeURIComponent(selectedDesk.deskId)}`}
+                        className="text-xs text-primary hover:underline"
+                      >
+                        Open in Desk Telemetry
+                      </a>
+                    </div>
                   </>
                 ) : (
                   <p className="text-muted-foreground text-sm">
@@ -571,7 +677,12 @@ function DeskMesh({
   )
 }
 
-function SimpleOrbitControls() {
+type SimpleOrbitControlsProps = {
+  targetX: number
+  targetZ: number
+}
+
+function SimpleOrbitControls({ targetX, targetZ }: SimpleOrbitControlsProps) {
   const { camera, gl } = useThree()
   const state = useRef({
     rotating: false,
@@ -646,11 +757,11 @@ function SimpleOrbitControls() {
 
   useFrame(() => {
     const { theta, phi, radius } = state.current
-    const x = radius * Math.sin(phi) * Math.cos(theta)
-    const z = radius * Math.sin(phi) * Math.sin(theta)
+    const x = targetX + radius * Math.sin(phi) * Math.cos(theta)
+    const z = targetZ + radius * Math.sin(phi) * Math.sin(theta)
     const y = radius * Math.cos(phi)
     camera.position.set(x, y, z)
-    camera.lookAt(0, 0, 0)
+    camera.lookAt(targetX, 0, targetZ)
   })
 
   return null
