@@ -16,7 +16,7 @@ import {
   deskCommand,
   user as userTable,
 } from '@/db/schema'
-import { count, eq, and, gte, lte, sql, inArray } from 'drizzle-orm'
+import { count, eq, and, gte, lte, sql, inArray, desc } from 'drizzle-orm'
 import { isPollerActive, setOrganizationStatus } from '@/lib/desks/polling-manager'
 import { requiredRole } from '@/middleware/auth-middleware'
 import { randomUUID } from 'node:crypto'
@@ -39,9 +39,7 @@ const unassignDeskSchema = z.object({
 })
 
 const presetSchema = z.object({
-  name: z.string().min(1).max(64),
-  heightMm: z.number().int().min(500).max(1400),
-  isDefault: z.boolean().optional(),
+  heightMm: z.coerce.number().int().min(500).max(1400),
 })
 
 const presetScheduleSchema = z.object({
@@ -530,7 +528,7 @@ export const desksRouter = new Hono<ExtendedContext>()
 
     const rows = await db.query.deskPreset.findMany({
       where: eq(deskPreset.deskId, deskId),
-      orderBy: (t, { asc }) => [asc(t.name)],
+      orderBy: desc(deskPreset.createdAt),
     })
 
     // For non-admin/cleaner, show only their presets + global (null user)
@@ -554,18 +552,20 @@ export const desksRouter = new Hono<ExtendedContext>()
         return c.json({ message: 'Desk not found' }, 404)
       }
 
-      const { name, heightMm, isDefault } = c.req.valid('json')
-      const now = new Date()
+      const { heightMm } = c.req.valid('json')
+
+      // Check if there is already a preset for this desk with the same height
+      const existingPreset = await db.query.deskPreset.findFirst({
+        where: and(eq(deskPreset.deskId, deskId), eq(deskPreset.heightMm, heightMm)),
+      })
+      if (existingPreset) {
+        return c.json({ message: 'Preset already exists' }, 400)
+      }
 
       await db.insert(deskPreset).values({
-        id: randomUUID(),
         deskId,
-        userId: user.role === 'admin' || user.role === 'cleaner' ? null : user.id,
-        name,
+        userId: user.id,
         heightMm,
-        isDefault: isDefault ?? false,
-        createdAt: now,
-        updatedAt: now,
       })
 
       return c.json({ message: 'Preset saved' })
@@ -573,6 +573,28 @@ export const desksRouter = new Hono<ExtendedContext>()
       const message = error instanceof Error ? error.message : 'Failed to save preset'
       return c.json({ message }, 500)
     }
+  })
+  .delete('/:deskId/presets/:presetId', async (c) => {
+    const user = c.get('user')
+    const organization = await getActiveOrganization(user.id)
+    if (!organization) {
+      return c.json({ message: 'Organization not found' }, 404)
+    }
+    const deskId = c.req.param('deskId')
+    const presetId = c.req.param('presetId')
+
+    const dbDesk = await db.query.desk.findFirst({ where: eq(desk.id, deskId) })
+    if (!dbDesk || dbDesk.organizationId !== organization.id) {
+      return c.json({ message: 'Desk not found' }, 404)
+    }
+
+    const dbPreset = await db.query.deskPreset.findFirst({ where: eq(deskPreset.id, presetId) })
+    if (!dbPreset || dbPreset.deskId !== deskId) {
+      return c.json({ message: 'Preset not found' }, 404)
+    }
+
+    await db.delete(deskPreset).where(eq(deskPreset.id, presetId))
+    return c.json({ message: 'Preset deleted' })
   })
   .get('/:deskId/preset-schedules', async (c) => {
     const user = c.get('user')
@@ -594,7 +616,6 @@ export const desksRouter = new Hono<ExtendedContext>()
         timeOfDay: deskPresetSchedule.timeOfDay,
         executeAt: deskPresetSchedule.executeAt,
         daysOfWeek: deskPresetSchedule.daysOfWeek,
-        presetName: deskPreset.name,
         heightMm: deskPreset.heightMm,
       })
       .from(deskPresetSchedule)

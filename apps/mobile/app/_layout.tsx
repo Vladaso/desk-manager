@@ -13,12 +13,20 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { KeyboardProvider } from 'react-native-keyboard-controller'
 import { StatusBar } from 'expo-status-bar'
 import { useEffect } from 'react'
-import { Toaster } from 'sonner-native'
+import { toast, Toaster } from 'sonner-native'
 import { AuthProvider } from '../lib/providers/auth-provider'
 import { useFonts } from 'expo-font'
 import * as SplashScreen from 'expo-splash-screen'
 
-const queryClient = new QueryClient()
+const queryClient = new QueryClient({
+  defaultOptions: {
+    mutations: {
+      onError: (error) => {
+        toast.error(error instanceof Error ? error.message : 'Something went wrong')
+      },
+    },
+  },
+})
 
 onlineManager.setEventListener((setOnline) => {
   const eventSubscription = Network.addNetworkStateListener((state) => {

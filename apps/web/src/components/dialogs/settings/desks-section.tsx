@@ -20,13 +20,13 @@ import type {
   DeskPreset,
   DeskPresetSchedule,
   DeskSeriesPoint,
-} from './desks/types'
+} from '@desk-manager/shared'
 import {
   MIN_HEIGHT_DEFAULT,
   MAX_HEIGHT_DEFAULT,
   ACTIVE_COMMAND_WINDOW_MS,
   EVENT_VALIDITY_MS,
-} from './desks/types'
+} from '@desk-manager/shared'
 
 export function DesksSection() {
   const { data: session } = authClient.useSession()

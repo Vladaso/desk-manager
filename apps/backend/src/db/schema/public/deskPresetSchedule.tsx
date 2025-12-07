@@ -4,9 +4,10 @@ import { text } from 'drizzle-orm/pg-core'
 import { user } from '../auth/user'
 import { timestamp } from 'drizzle-orm/pg-core'
 import { deskPreset } from './deskPreset'
+import { sql } from 'drizzle-orm'
 
 export const deskPresetSchedule = pgTable('desk_preset_schedule', {
-  id: text('id').primaryKey(),
+  id: text('id').primaryKey().default(sql`gen_random_uuid()`),
   deskId: text('desk_id')
     .notNull()
     .references(() => desk.id, { onDelete: 'cascade' }),

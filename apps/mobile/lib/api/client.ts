@@ -11,6 +11,7 @@ export const client = hc<BackendRouterType>(`${Env.backendUrl}/`, {
     const cookies = authClient.getCookie()
     const headers = {
       Cookie: cookies,
+      'Content-Type': 'application/json',
     }
     return fetch(input, { ...init, headers, credentials: 'omit' })
   },

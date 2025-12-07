@@ -1,10 +1,9 @@
-import { useContext, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Card, CardContent } from '../ui/card'
-import { DesksContext } from '@/providers/desks-provider'
+import { useDesks } from '@/providers/desks-provider'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { client } from '@/lib/api/client'
 import { authClient } from '@/lib/auth/client'
-import type { DeskTwinResponse, OrganizationMember } from '../dialogs/settings/desks/types'
 import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
 import { ArrowUpDown, Hash, Signal, Clock, ChevronUp, ChevronDown, Users } from 'lucide-react'
@@ -12,9 +11,10 @@ import { Input } from '../ui/input'
 import { Avatar, AvatarFallback } from '../ui/avatar'
 import { AssignmentDialog } from '../dialogs/settings/desks/assignment-dialog'
 import { toast } from 'sonner'
+import type { DeskTwinResponse, OrganizationMember } from '@desk-manager/shared'
 
 export default function DeskDetails() {
-  const { selectedDeskId } = useContext(DesksContext)
+  const { selectedDeskId } = useDesks()
   const { data: session } = authClient.useSession()
   const queryClient = useQueryClient()
 

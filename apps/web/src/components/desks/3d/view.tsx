@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { Canvas } from '@react-three/fiber'
-import { useContext, useEffect, useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { client } from '@/lib/api/client'
-import { DesksContext } from '@/providers/desks-provider'
+import { useDesks } from '@/providers/desks-provider'
 import { SimpleOrbitControls } from './orbit-controls'
 import { DeskMesh } from './mesh'
 
@@ -35,7 +35,7 @@ type DeskListResponse = {
 export function Desks3DView() {
   const mode = 'live'
 
-  const { selectedDeskId, setSelectedDeskId } = useContext(DesksContext)
+  const { selectedDeskId, setSelectedDeskId } = useDesks()
   const desksQuery = useQuery<DeskListResponse>({
     queryKey: ['desks-3d'],
     queryFn: async () => {

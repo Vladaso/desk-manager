@@ -1,5 +1,5 @@
 import type { DeskTwin } from './types'
-import { DeskService } from './desk-service'
+import type { DeskService } from './desk-service'
 
 type PollerCycleResult = { success: true; desks: DeskTwin[] } | { success: false; error: unknown }
 

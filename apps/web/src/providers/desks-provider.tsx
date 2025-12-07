@@ -1,11 +1,11 @@
-import { createContext, useState } from 'react'
+import { createContext, useContext, useState } from 'react'
 
 interface DesksContextType {
   selectedDeskId: string | null
   setSelectedDeskId: (deskId: string | null) => void
 }
 
-export const DesksContext = createContext<DesksContextType>({
+const DesksContext = createContext<DesksContextType>({
   selectedDeskId: null,
   setSelectedDeskId: () => {
     /* no-op */
@@ -28,4 +28,12 @@ export default function DesksProvider({ children }: { children: React.ReactNode 
       {children}
     </DesksContext.Provider>
   )
+}
+
+export const useDesks = () => {
+  const context = useContext(DesksContext)
+  if (!context) {
+    throw new Error('useDesks must be used within a DesksProvider')
+  }
+  return context
 }

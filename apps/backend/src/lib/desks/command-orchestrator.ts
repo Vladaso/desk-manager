@@ -1,4 +1,4 @@
-import { DeskService } from './desk-service'
+import type { DeskService } from './desk-service'
 import { DeskTwinStore } from './twin-store'
 
 type CompletionOptions = {

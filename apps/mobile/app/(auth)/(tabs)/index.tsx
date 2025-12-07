@@ -30,28 +30,27 @@ import {
   disableListening,
   sendToWatch,
 } from '@/modules/watch-module'
-
-const mockPresets = [
-  {
-    id: 1,
-    value: 74,
-  },
-  {
-    id: 2,
-    value: 120,
-  },
-  {
-    id: 3,
-    value: 100,
-  },
-]
+import DeskSelector from '@/components/desks/desk-selector'
+import { useDesks } from '@/lib/providers/desks-provider'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { client } from '@/lib/api/client'
+import type { DeskPreset } from '../../../../backend/src/db/schema'
+import { toast } from 'sonner-native'
 
 export default function Index() {
   const insets = useSafeAreaInsets()
+  const queryClient = useQueryClient()
+  const { desk, desks, selectedDeskId, setSelectedDeskId } = useDesks()
 
   const [heightUpdateMode, setHeightUpdateMode] = useState<'up' | 'down' | null>(null)
   const [height, setHeight] = useState(0)
   const isLongPressActive = useRef(false)
+
+  useEffect(() => {
+    if (desk) {
+      setHeight(desk.reported?.positionMm ?? 0)
+    }
+  }, [desk])
 
   const sendHeightToWatch = async (finalHeight: number) => {
     try {
@@ -61,12 +60,12 @@ export default function Index() {
     }
   }
 
-  const handlePresetSelect = (preset: (typeof mockPresets)[number]) => {
-    setHeight(preset.value)
-    sendHeightToWatch(preset.value)
+  const handlePresetSelect = (preset: DeskPreset) => {
+    setHeight(preset.heightMm)
+    sendHeightToWatch(preset.heightMm)
   }
 
-  const handleAndroidMoreMenu = (preset: (typeof mockPresets)[number]) => {
+  const handleAndroidMoreMenu = (preset: DeskPreset) => {
     Alert.alert('Delete preset', 'Are you sure you want to delete this preset?', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: () => console.log('delete', preset) },
@@ -174,9 +173,72 @@ export default function Index() {
     }
   }
 
+  const { data: deskPresets } = useQuery<DeskPreset[]>({
+    queryKey: ['deskPresets', desk?.id],
+    queryFn: async () => {
+      const response = await client.api.desks[':deskId'].presets.$get({
+        param: { deskId: selectedDeskId ?? '' },
+      })
+      const result = await response.json()
+      return result.presets
+    },
+    enabled: !!selectedDeskId,
+  })
+
+  const { mutateAsync: createPreset } = useMutation({
+    mutationFn: async () => {
+      const response = await client.api.desks[':deskId'].presets.$post({
+        param: { deskId: selectedDeskId ?? '' },
+        json: {
+          heightMm: height,
+        },
+      })
+      const result = await response.json()
+      if (!response.ok) {
+        toast.error((result as { message?: string }).message ?? 'Failed to create preset')
+        return
+      }
+      return result
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['deskPresets', selectedDeskId] })
+    },
+  })
+
+  const { mutateAsync: deletePreset } = useMutation({
+    mutationFn: async (presetId: string) => {
+      const response = await client.api.desks[':deskId'].presets[':presetId'].$delete({
+        param: { deskId: selectedDeskId ?? '', presetId },
+      })
+      const result = await response.json()
+      if (!response.ok) {
+        toast.error((result as { message?: string }).message ?? 'Failed to delete preset')
+        return
+      }
+      return result
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['deskPresets', selectedDeskId] })
+      toast.success('Preset deleted')
+    },
+  })
+
+  if (!desk) {
+    return null
+  }
+
   return (
     <View flex={1} paddingTop={insets.top}>
-      <Navbar title="Your Desk" />
+      <Navbar
+        title="Your Desk"
+        trailingComponent={
+          <DeskSelector
+            desks={desks}
+            selectedDeskId={selectedDeskId}
+            onDeskSelect={setSelectedDeskId}
+          />
+        }
+      />
 
       <ScrollView
         showsVerticalScrollIndicator={false}
@@ -197,19 +259,29 @@ export default function Index() {
         >
           <View flexDirection={'column'} gap={'$1'}>
             <Text textTransform={'uppercase'} fontSize={'$3'} fontWeight={'bold'}>
-              Standing Desk
+              {desk.name}
             </Text>
 
             <View flexDirection={'row'} alignItems={'center'} gap={'$2'}>
-              <Radio strokeWidth={1.5} size={20} color={'$default-green'} />
-              <Text
-                fontSize={'$2.5'}
-                textTransform="uppercase"
-                fontWeight={'500'}
-                color={'$default-green'}
-              >
-                Connected
-              </Text>
+              {desk?.reported?.status?.toLowerCase() === 'normal' ? (
+                <Radio strokeWidth={1.5} size={20} color={'$default-green'} />
+              ) : (
+                <CircleAlert strokeWidth={1.5} size={20} color={'red'} />
+              )}
+              {desk?.reported?.status?.toLowerCase() === 'normal' ? (
+                <Text
+                  fontSize={'$2.5'}
+                  textTransform="uppercase"
+                  fontWeight={'500'}
+                  color={'$default-green'}
+                >
+                  Connected
+                </Text>
+              ) : (
+                <Text fontSize={'$2.5'} textTransform="uppercase" fontWeight={'500'} color={'red'}>
+                  Error
+                </Text>
+              )}
             </View>
           </View>
 
@@ -233,7 +305,9 @@ export default function Index() {
         </View>
 
         <Text fontSize={22} fontWeight={'600'} marginTop={'$1'} paddingHorizontal={'$3.5'}>
-          Ready for operation
+          {desk?.reported?.status?.toLowerCase() === 'normal'
+            ? 'Ready for operation'
+            : 'Collision detected'}
         </Text>
 
         <View
@@ -243,10 +317,10 @@ export default function Index() {
           paddingHorizontal={'$3.5'}
         >
           <Text fontFamily={'16Segments-Basic'} fontSize={36} color="black" marginVertical={'$4'}>
-            {height} cm
+            {height / 10} cm
           </Text>
 
-          <TouchableOpacity activeOpacity={0.7} onPress={() => {}}>
+          <TouchableOpacity activeOpacity={0.7} onPress={async () => await createPreset()}>
             <Pin strokeWidth={1.5} size={24} />
           </TouchableOpacity>
         </View>
@@ -300,92 +374,105 @@ export default function Index() {
           </Text>
         </View>
 
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          marginTop={'$4'}
-          paddingHorizontal={'$3.5'}
-          contentContainerStyle={{ gap: '$2', paddingRight: '$3.5' }}
-        >
-          {mockPresets.map((preset) =>
-            Platform.OS === 'android' ? (
-              <TouchableOpacity
-                key={preset.id}
-                activeOpacity={0.7}
-                onPress={() => handlePresetSelect(preset)}
-              >
-                <View
-                  width={'$12'}
-                  height={'$10'}
-                  flexDirection={'column'}
-                  justifyContent={'space-between'}
-                  backgroundColor={'white'}
-                  borderRadius={'$4'}
-                  padding={'$3'}
+        {deskPresets && deskPresets.length > 0 ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            marginTop={'$4'}
+            paddingHorizontal={'$3.5'}
+            contentContainerStyle={{ gap: '$2', paddingRight: '$3.5' }}
+          >
+            {deskPresets?.map((preset) =>
+              Platform.OS === 'android' ? (
+                <TouchableOpacity
+                  key={preset.id}
+                  activeOpacity={0.7}
+                  onPress={() => handlePresetSelect(preset)}
                 >
                   <View
-                    flexDirection={'row'}
-                    alignItems={'center'}
+                    width={'$12'}
+                    height={'$10'}
+                    flexDirection={'column'}
                     justifyContent={'space-between'}
+                    backgroundColor={'white'}
+                    borderRadius={'$4'}
+                    padding={'$3'}
                   >
-                    <Play strokeWidth={1.5} size={24} />
-                    <TouchableOpacity
-                      activeOpacity={0.7}
-                      onPress={() => handleAndroidMoreMenu(preset)}
+                    <View
+                      flexDirection={'row'}
+                      alignItems={'center'}
+                      justifyContent={'space-between'}
                     >
-                      <MoreVertical strokeWidth={1.5} size={20} />
-                    </TouchableOpacity>
+                      <Play strokeWidth={1.5} size={24} />
+                      <TouchableOpacity
+                        activeOpacity={0.7}
+                        onPress={() => handleAndroidMoreMenu(preset)}
+                      >
+                        <MoreVertical strokeWidth={1.5} size={20} />
+                      </TouchableOpacity>
+                    </View>
+                    <Text fontSize={18} fontWeight={'600'}>
+                      {preset.heightMm / 10} cm
+                    </Text>
                   </View>
-                  <Text fontSize={18} fontWeight={'600'}>
-                    {preset.value} cm
-                  </Text>
-                </View>
-              </TouchableOpacity>
-            ) : (
-              <SwiftUIHost key={preset.id}>
-                <SwiftUIContextMenu>
-                  <SwiftUIContextMenu.Items>
-                    <SwiftUIButton
-                      systemImage="trash"
-                      color="red"
-                      onPress={() => console.log('delete', preset)}
-                    >
-                      Delete
-                    </SwiftUIButton>
-                  </SwiftUIContextMenu.Items>
-                  <SwiftUIContextMenu.Trigger>
-                    <TouchableOpacity
-                      key={preset.id}
-                      activeOpacity={0.7}
-                      onPress={() => handlePresetSelect(preset)}
-                    >
-                      <View
-                        width={'$12'}
-                        height={'$10'}
-                        flexDirection={'column'}
-                        justifyContent={'space-between'}
-                        backgroundColor={'white'}
-                        borderRadius={'$4'}
-                        padding={'$3'}
+                </TouchableOpacity>
+              ) : (
+                <SwiftUIHost key={preset.id}>
+                  <SwiftUIContextMenu>
+                    <SwiftUIContextMenu.Items>
+                      <SwiftUIButton
+                        systemImage="trash"
+                        color="red"
+                        onPress={async () => await deletePreset(preset.id)}
+                      >
+                        Delete
+                      </SwiftUIButton>
+                    </SwiftUIContextMenu.Items>
+                    <SwiftUIContextMenu.Trigger>
+                      <TouchableOpacity
+                        key={preset.id}
+                        activeOpacity={0.7}
+                        onPress={() => handlePresetSelect(preset)}
                       >
                         <View
-                          flexDirection={'row'}
-                          alignItems={'center'}
+                          width={'$12'}
+                          height={'$10'}
+                          flexDirection={'column'}
                           justifyContent={'space-between'}
+                          backgroundColor={'white'}
+                          borderRadius={'$4'}
+                          padding={'$3'}
                         >
-                          <Play strokeWidth={1.5} size={24} />
+                          <View
+                            flexDirection={'row'}
+                            alignItems={'center'}
+                            justifyContent={'space-between'}
+                          >
+                            <Play strokeWidth={1.5} size={24} />
+                          </View>
+                          <Text fontSize={18} fontWeight={'600'}>
+                            {preset.heightMm / 10} cm
+                          </Text>
                         </View>
-                        <Text fontSize={18} fontWeight={'600'}>
-                          {preset.value} cm
-                        </Text>
-                      </View>
-                    </TouchableOpacity>
-                  </SwiftUIContextMenu.Trigger>
-                </SwiftUIContextMenu>
-              </SwiftUIHost>
-            )
-          )}
-        </ScrollView>
+                      </TouchableOpacity>
+                    </SwiftUIContextMenu.Trigger>
+                  </SwiftUIContextMenu>
+                </SwiftUIHost>
+              )
+            )}
+          </ScrollView>
+        ) : (
+          <View
+            paddingHorizontal={'$3.5'}
+            flexDirection={'row'}
+            alignItems={'center'}
+            justifyContent={'center'}
+          >
+            <Text color={'$gray11'} marginTop={'$4'}>
+              No presets found{' '}
+            </Text>
+          </View>
+        )}
 
         <View
           flexDirection={'row'}

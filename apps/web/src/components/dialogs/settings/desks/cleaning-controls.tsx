@@ -1,7 +1,7 @@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { MIN_HEIGHT_DEFAULT, MAX_HEIGHT_DEFAULT } from './types'
+import { MIN_HEIGHT_DEFAULT, MAX_HEIGHT_DEFAULT } from '@desk-manager/shared'
 
 type CleaningControlsProps = {
   onBulkMove: (positionMm: number) => void

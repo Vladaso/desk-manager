@@ -5,9 +5,10 @@ import { user } from '../auth/user'
 import { jsonb } from 'drizzle-orm/pg-core'
 import { integer } from 'drizzle-orm/pg-core'
 import { timestamp } from 'drizzle-orm/pg-core'
+import { sql } from 'drizzle-orm'
 
 export const deskCommand = pgTable('desk_command', {
-  id: text('id').primaryKey(),
+  id: text('id').primaryKey().default(sql`gen_random_uuid()`),
   deskId: text('desk_id')
     .notNull()
     .references(() => desk.id, { onDelete: 'cascade' }),
