@@ -1,7 +1,8 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
-import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueries, useQueryClient, useQuery } from '@tanstack/react-query'
 import { authClient } from '@/lib/auth/client'
 import { client } from '@/lib/api/client'
+import { useDesksLive } from '@/lib/hooks/useDesksLive'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -198,31 +199,9 @@ function DesksPage() {
     })
   }
 
-  const deskStatusQuery = useQuery<DeskStatusResponse>({
-    queryKey: ['deskStatus', organizationId],
-    queryFn: async () => {
-      const response = await client.api.desks.status.$get()
-      const result = await response.json()
-      if (!response.ok) {
-        throw new Error((result as { message?: string }).message ?? 'Failed to load status')
-      }
-      return result as DeskStatusResponse
-    },
-    enabled: !!organizationId,
-  })
-
-  const desksQuery = useQuery<DeskListResponse>({
-    queryKey: ['desks', organizationId],
-    queryFn: async () => {
-      const response = await client.api.desks.$get()
-      const result = await response.json()
-      if (!response.ok) {
-        throw new Error((result as { message?: string }).message ?? 'Failed to load desks')
-      }
-      return result as DeskListResponse
-    },
-    enabled: !!organizationId,
-    refetchInterval: organizationId ? 5000 : false,
+  const { desksQuery, statusQuery, startBurst } = useDesksLive({
+    organizationId,
+    live: true,
   })
 
   const membersQuery = useQuery<OrganizationMember[]>({
@@ -265,6 +244,7 @@ function DesksPage() {
         queryClient.invalidateQueries({ queryKey: ['desks', organizationId] })
         queryClient.invalidateQueries({ queryKey: ['deskStatus', organizationId] })
       }
+      startBurst()
       toast.success('Move command queued')
     },
     onError: (error: unknown) => {
@@ -288,11 +268,24 @@ function DesksPage() {
       }
       return result
     },
-    onSuccess: () => {
+    onSuccess: (data) => {
       if (organizationId) {
         queryClient.invalidateQueries({ queryKey: ['desks', organizationId] })
       }
-      toast.success('Cleaning move dispatched')
+      startBurst()
+      const results =
+        (data as { results?: Array<{ status: string; deskId: string; skippedReason?: string }> })
+          ?.results || []
+      const moved = results.filter((r) => r.status === 'ok').length
+      const skipped = results.filter((r) => r.status === 'skipped').length
+      const errored = results.filter((r) => r.status === 'error').length
+      if (results.length > 0) {
+        toast.success(
+          `Cleaning move dispatched Â· moved ${moved} Â· skipped ${skipped} Â· errors ${errored}`
+        )
+      } else {
+        toast.success('Cleaning move dispatched')
+      }
     },
     onError: (error: unknown) => {
       toast.error(error instanceof Error ? error.message : 'Failed to trigger cleaning move')
@@ -318,6 +311,7 @@ function DesksPage() {
         queryClient.invalidateQueries({ queryKey: ['desks', organizationId] })
         queryClient.invalidateQueries({ queryKey: ['deskStatus', organizationId] })
       }
+      startBurst()
       toast.success('Desk data cleared. Run Sync Now to ingest current devices.')
     },
     onError: (error: unknown) => {
@@ -339,6 +333,7 @@ function DesksPage() {
         queryClient.invalidateQueries({ queryKey: ['deskStatus', organizationId] })
         queryClient.invalidateQueries({ queryKey: ['desks', organizationId] })
       }
+      startBurst()
       toast.success('Desk sync triggered')
     },
     onError: (error: unknown) => {
@@ -419,7 +414,7 @@ function DesksPage() {
     enabled: Boolean(playbackDeskId),
   })
 
-  const status = deskStatusQuery.data
+  const status = statusQuery.data
   const desks = desksQuery.data?.desks ?? []
   // role-aware filtering and ordering
   let desksForView = desks
@@ -893,14 +888,14 @@ function DesksPage() {
                                       <span>
                                         {schedule.executeAt
                                           ? `${new Date(schedule.executeAt).toLocaleString()}`
-                                          : `${schedule.timeOfDay ?? '—'}`}{' '}
+                                          : `${schedule.timeOfDay ?? 'ï¿½'}`}{' '}
                                         ? {schedule.presetName}{' '}
                                         {typeof schedule.heightMm === 'number'
                                           ? `(${schedule.heightMm} mm)`
                                           : ''}
                                         {schedule.lastExecutedAt && (
                                           <span className="ml-1 text-muted-foreground">
-                                            • last run{' '}
+                                            ï¿½ last run{' '}
                                             {new Date(schedule.lastExecutedAt).toLocaleString()}
                                           </span>
                                         )}
@@ -1134,7 +1129,7 @@ function DesksPage() {
             <div className="space-y-4">
               <div>
                 <p className="text-sm font-medium">Desk</p>
-                <p className="text-sm text-muted-foreground">{selectedDesk?.deskId ?? '—'}</p>
+                <p className="text-sm text-muted-foreground">{selectedDesk?.deskId ?? 'ï¿½'}</p>
               </div>
               <div className="space-y-2">
                 <p className="text-sm font-medium">Current assignees</p>
@@ -1225,9 +1220,9 @@ function DesksPage() {
             <DialogTitle>Playback preview</DialogTitle>
           </DialogHeader>
           <div className="space-y-2">
-            <p className="text-sm text-muted-foreground">Desk: {playbackDeskId ?? '—'}</p>
+            <p className="text-sm text-muted-foreground">Desk: {playbackDeskId ?? 'ï¿½'}</p>
             {playbackSeriesQuery.isLoading && (
-              <p className="text-sm text-muted-foreground">Loading…</p>
+              <p className="text-sm text-muted-foreground">Loadingï¿½</p>
             )}
             {playbackSeriesQuery.data?.series && playbackSeriesQuery.data.series.length === 0 && (
               <p className="text-sm text-muted-foreground">No samples available.</p>
@@ -1273,7 +1268,7 @@ function DesksPage() {
           </DialogHeader>
           <div className="space-y-4">
             <div>
-              <p className="text-sm text-muted-foreground">Desk: {scheduleModalDeskId ?? '—'}</p>
+              <p className="text-sm text-muted-foreground">Desk: {scheduleModalDeskId ?? 'ï¿½'}</p>
             </div>
             <div className="space-y-2">
               <Label htmlFor="schedule-time">Time (HH:MM)</Label>
@@ -1342,4 +1337,13 @@ function DesksPage() {
     </div>
   )
 }
+
+
+
+
+
+
+
+
+
 

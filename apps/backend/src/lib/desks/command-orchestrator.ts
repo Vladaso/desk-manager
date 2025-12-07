@@ -24,12 +24,16 @@ export class CommandOrchestrator {
 
   async reconcileCommandState(deskId: string, options: CompletionOptions = {}) {
     const shadow = await this.store.getShadow(deskId)
-    if (!shadow?.desired?.commandId || !shadow.desired.positionMm) {
+    if (!shadow?.desired?.commandId) {
       return
     }
 
     const tolerance = options.toleranceMm ?? 5
-    const distance = Math.abs(shadow.reported.positionMm - shadow.desired.positionMm)
+    const targetPosition = shadow.desired.positionMm
+    const distance =
+      typeof targetPosition === 'number'
+        ? Math.abs(shadow.reported.positionMm - targetPosition)
+        : Number.POSITIVE_INFINITY
     const holdUntil = normalizeDate(shadow.desired.holdUntil)
     const startedAt = normalizeDate(shadow.desired.startedAt ?? shadow.desired.requestedAt)
     const ageMs = startedAt ? Date.now() - startedAt.getTime() : 0

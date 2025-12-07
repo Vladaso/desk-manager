@@ -74,7 +74,21 @@ export class DeskService {
     if (activeDesired?.commandId) {
       const activePriority = activeDesired.priority ?? resolvedPriority
       if (activePriority > resolvedPriority) {
-        throw new Error('Desk has an active higher-priority command')
+        // Record an explicit failed command so the UI can surface the conflict,
+        // but do not change the active higher-priority command.
+        const commandId = await this.store.createCommand({
+          deskId,
+          source,
+          payload: { position_mm: positionMm },
+          priority: resolvedPriority,
+          requestedByUserId,
+          idempotencyKey,
+        })
+        await this.store.updateCommandStatus(commandId, 'failed', {
+          errorCode: 'higher_priority_active',
+          errorMessage: 'Desk has an active higher-priority command',
+        })
+        return { commandId, skipped: true as const }
       }
       // supersede the active command
       await this.store.updateCommandStatus(activeDesired.commandId, 'canceled', {
@@ -122,6 +136,7 @@ export class DeskService {
       return {
         commandId,
         response,
+        skipped: false as const,
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error'

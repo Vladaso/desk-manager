@@ -813,12 +813,19 @@ export const desksRouter = new Hono<ExtendedContext>()
       const results = await Promise.all(
         desks.map(async (d) => {
           try {
-            await service.sendMoveCommand({
+            const outcome = await service.sendMoveCommand({
               deskId: d.deskId,
               positionMm,
               source: 'cleaning',
               requestedByUserId: user.id,
             })
+            if (outcome && (outcome as { skipped?: boolean }).skipped) {
+              return {
+                deskId: d.deskId,
+                status: 'skipped' as const,
+                reason: 'higher_priority_active',
+              }
+            }
             return { deskId: d.deskId, status: 'ok' as const }
           } catch (error) {
             const message = error instanceof Error ? error.message : 'Failed'

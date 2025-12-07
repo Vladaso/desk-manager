@@ -1,11 +1,13 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
-import { useQuery } from '@tanstack/react-query'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { client } from '@/lib/api/client'
+import { useDesksLive } from '@/lib/hooks/useDesksLive'
+import { authClient } from '@/lib/auth/client'
 import { UserProfileMenu } from '@/components/home/user-profile-menu'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
+import { toast } from 'sonner'
 
 type DeskCommandSummary = {
   id: string
@@ -16,31 +18,6 @@ type DeskCommandSummary = {
   errorMessage?: string | null
   updatedAt?: string
   createdAt: string
-}
-
-type DeskTwinSnapshot = {
-  deskId: string
-  reported: {
-    positionMm: number
-    status: string
-    online: boolean
-  }
-  updatedAt?: string
-  latestCommand?: DeskCommandSummary | null
-}
-
-type DeskListResponse = {
-  desks: DeskTwinSnapshot[]
-}
-
-type DeskStatusResponse = {
-  configured: boolean
-  wifiBleBoxUrl?: string | null
-  lastSyncedAt?: string | null
-  status?: string | null
-  polling?: boolean
-  deskCount?: number
-  pollIntervalSeconds?: number
 }
 
 type DeskSeriesPoint = {
@@ -63,6 +40,7 @@ export const Route = createFileRoute('/desks-3d')({
 const MIN_HEIGHT_MM = 680
 const MAX_HEIGHT_MM = 1320
 const ACTIVE_COMMAND_WINDOW_MS = 30_000
+const CLEANING_HEIGHT_MM = 680
 
 function getCommandDisplayStatus(cmd?: DeskCommandSummary | null) {
   if (!cmd) return 'idle'
@@ -90,16 +68,23 @@ function isRecentCommandConflict(cmd?: DeskCommandSummary | null) {
     code === 'superseded' ||
     code === 'overridden_by_local' ||
     code === 'collision' ||
-    code === 'timeout'
+    code === 'timeout' ||
+    code === 'higher_priority_active'
   )
 }
 
 function Desks3DPage() {
+  const { data: session } = authClient.useSession()
+  const organizationId = session?.user.organization?.id ?? null
+  const role = session?.user.role
+  const isAdmin = role === 'admin'
+
   const [mode, setMode] = useState<'live' | 'playback'>('live')
   const [timeline, setTimeline] = useState<Timeline | null>(null)
   const [currentFrame, setCurrentFrame] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [search, setSearch] = useState('')
+  const [cameraTarget, setCameraTarget] = useState({ x: 0, z: 0 })
   const [selectedDeskId, setSelectedDeskId] = useState<string | null>(() => {
     if (typeof window === 'undefined') return null
     try {
@@ -110,40 +95,9 @@ function Desks3DPage() {
     }
   })
 
-  const statusQuery = useQuery<DeskStatusResponse>({
-    queryKey: ['deskStatus-3d'],
-    queryFn: async () => {
-      const response = await client.api.desks.status.$get()
-      const result = await response.json()
-      if (!response.ok) {
-        throw new Error((result as { message?: string }).message ?? 'Failed to load status')
-      }
-      return result as DeskStatusResponse
-    },
-  })
-
-  const desksQuery = useQuery<DeskListResponse>({
-    queryKey: ['desks-3d'],
-    queryFn: async () => {
-      const response = await client.api.desks.$get()
-      const result = await response.json()
-      if (!response.ok) {
-        throw new Error((result as { message?: string }).message ?? 'Failed to load desks')
-      }
-      const payload = result as { desks: any[] }
-      const desks: DeskTwinSnapshot[] = (payload.desks ?? []).map((d) => ({
-        deskId: d.deskId as string,
-        reported: {
-          positionMm: Number(d.reported?.positionMm ?? 0),
-          status: String(d.reported?.status ?? 'Unknown'),
-          online: Boolean(d.reported?.online),
-        },
-        updatedAt: d.updatedAt as string | undefined,
-        latestCommand: (d.latestCommand ?? null) as DeskCommandSummary | null,
-      }))
-      return { desks }
-    },
-    refetchInterval: mode === 'live' ? 5000 : false,
+  const { desksQuery, statusQuery, startBurst } = useDesksLive({
+    organizationId,
+    live: mode === 'live',
   })
 
   const grid = useMemo(() => {
@@ -293,10 +247,7 @@ function Desks3DPage() {
     ? getCommandDisplayStatus(selectedDesk.latestCommand)
     : 'idle'
 
-  const focusTarget =
-    selectedDeskId && grid.positions[selectedDeskId]
-      ? grid.positions[selectedDeskId]
-      : { x: 0, z: 0 }
+  const focusTarget = cameraTarget
 
   const handleSearchSubmit = () => {
     const term = search.trim().toLowerCase()
@@ -304,6 +255,24 @@ function Desks3DPage() {
     const match = desks.find((d) => d.deskId.toLowerCase().includes(term))
     if (match) {
       setSelectedDeskId(match.deskId)
+    }
+  }
+
+  const moveSelectedDesk = async (heightMm: number) => {
+    if (!selectedDeskId) return
+    try {
+      const response = await client.api.desks[':deskId'].move.$post({
+        param: { deskId: selectedDeskId },
+        json: { positionMm: heightMm },
+      })
+      const body = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        throw new Error((body as { message?: string }).message ?? 'Failed to send move command')
+      }
+      startBurst()
+      toast.success(`Command sent to move desk to ${heightMm} mm`)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to send move command')
     }
   }
 
@@ -373,6 +342,27 @@ function Desks3DPage() {
               </CardContent>
             </Card>
           )}
+
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={statusQuery.isLoading}
+            onClick={async () => {
+              try {
+                const response = await client.api.desks.sync.$post()
+                const body = await response.json().catch(() => ({}))
+                if (!response.ok) {
+                  throw new Error((body as { message?: string }).message ?? 'Failed to sync desks')
+                }
+                startBurst()
+                toast.success('Desk sync triggered')
+              } catch (error) {
+                toast.error(error instanceof Error ? error.message : 'Failed to sync desks from 3D view')
+              }
+            }}
+          >
+            Sync now
+          </Button>
 
           <Button
             size="sm"
@@ -448,7 +438,7 @@ function Desks3DPage() {
                 <planeGeometry args={[grid.planeWidth || 20, grid.planeDepth || 20]} />
                 <meshStandardMaterial color="#e5e7eb" />
               </mesh>
-              <SimpleOrbitControls targetX={focusTarget.x} targetZ={focusTarget.z} />
+              <SimpleOrbitControls targetX={cameraTarget.x} targetZ={cameraTarget.z} />
               {desks.map((desk) => {
                 const layout = grid.positions[desk.deskId] ?? { x: 0, z: 0 }
                 let heightMm = desk.reported.positionMm
@@ -543,10 +533,29 @@ function Desks3DPage() {
                         Twin updated: {new Date(selectedDesk.updatedAt).toLocaleTimeString()}
                       </div>
                     )}
-                    <div className="pt-2">
+                    <div className="pt-2 flex flex-wrap gap-2 text-xs">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          const pos = grid.positions[selectedDesk.deskId]
+                          if (pos) setCameraTarget(pos)
+                        }}
+                      >
+                        Focus camera
+                      </Button>
+                      {isAdmin && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => moveSelectedDesk(CLEANING_HEIGHT_MM)}
+                        >
+                          Move to cleaning height
+                        </Button>
+                      )}
                       <a
                         href={`/desks?deskId=${encodeURIComponent(selectedDesk.deskId)}`}
-                        className="text-xs text-primary hover:underline"
+                        className="text-xs text-primary hover:underline self-center"
                       >
                         Open in Desk Telemetry
                       </a>
