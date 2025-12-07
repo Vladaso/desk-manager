@@ -234,14 +234,14 @@ function Desks3DPage() {
     : null
 
   const selectedPlaybackHeightMm =
-      mode === 'playback' && timeline && selectedDesk
-        ? (() => {
+    mode === 'playback' && timeline && selectedDesk
+      ? (() => {
           const heights = timeline.heightsByDesk[selectedDesk.deskId]
           if (!heights || !heights.length) return null
           const idx = Math.min(currentFrame, heights.length - 1)
-            return heights[idx]
-          })()
-        : null
+          return heights[idx]
+        })()
+      : null
 
   const selectedDisplayStatus = selectedDesk
     ? getCommandDisplayStatus(selectedDesk.latestCommand)
@@ -357,7 +357,9 @@ function Desks3DPage() {
                 startBurst()
                 toast.success('Desk sync triggered')
               } catch (error) {
-                toast.error(error instanceof Error ? error.message : 'Failed to sync desks from 3D view')
+                toast.error(
+                  error instanceof Error ? error.message : 'Failed to sync desks from 3D view'
+                )
               }
             }}
           >
