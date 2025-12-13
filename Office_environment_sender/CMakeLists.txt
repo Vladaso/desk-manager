@@ -55,22 +55,12 @@ target_include_directories(Office_environment_sender PRIVATE
 
 # Add any user requested libraries
 target_link_libraries(Office_environment_sender 
-        
+        pico_stdlib
+        pico_cyw43_arch_lwip_threadsafe_background
+        hardware_adc
+        hardware_i2c
+        pico_unique_id
         )
 
 pico_add_extra_outputs(Office_environment_sender)
-
-# Generate GATT header from service definition
-pico_btstack_make_gatt_header(Office_environment_sender PRIVATE "${CMAKE_CURRENT_LIST_DIR}/sensor_service.gatt")
-
-# Add all required libraries for Bluetooth, WiFi chip, and sensors
-target_link_libraries(Office_environment_sender
-    pico_stdlib
-    pico_cyw43_arch_lwip_threadsafe_background
-    pico_btstack_ble
-    pico_btstack_cyw43
-    hardware_adc
-    hardware_i2c
-    pico_unique_id
-)
 

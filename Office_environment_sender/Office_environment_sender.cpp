@@ -5,11 +5,16 @@
 #include "pico/unique_id.h"
 #include "hardware/adc.h"
 #include "hardware/i2c.h"
+#include "lwip/pbuf.h"
+#include "lwip/tcp.h"
+#include "lwip/dns.h"
 #include <string.h>
 
-#include "btstack.h"
-#include "ble/gatt-service/battery_service_server.h"
-#include "sensor_service.h"
+#define WIFI_SSID "YOUR_WIFI_SSID"
+#define WIFI_PASSWORD "YOUR_WIFI_PASSWORD"
+#define WEBAPP_HOST "192.168.1.100" // This should be changed either to localhost or to the actual webapp IP/domain
+#define WEBAPP_PORT 5000
+#define API_KEY "example_api_key"
 
 #define I2C_PORT i2c0
 #define I2C_SDA 4
@@ -21,27 +26,12 @@
 #define SHTC3_SLEEP 0xB098
 #define SHTC3_MEASURE_NORMAL 0x7866
 
-#define DEVICE_NAME "TempSensor"
-#define PAIRING_PIN 123456
-
-#define SERVICE_UUID 0x12, 0x34, 0x56, 0x78, 0x12, 0x34, 0x56, 0x78, 0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC, 0xDE, 0xF0
-
-static uint8_t adv_data[] = {
-    0x02, 0x01, 0x06,
-    0x11, 0x07, SERVICE_UUID,
-    0x0B, 0x09, 'T', 'e', 'm', 'p', 'S', 'e', 'n', 's', 'o', 'r'};
-
 class EnvironmentSensor
 {
 private:
     uint8_t device_id[6];
-    bool paired;
-    char pairing_token[32];
-    hci_con_handle_t connection_handle;
-    uint16_t sensor_value_handle;
-    static btstack_packet_callback_registration_t hci_event_callback_registration;
-    static btstack_packet_callback_registration_t sm_event_callback_registration;
-    static EnvironmentSensor *instance;
+    bool wifi_connected;
+    struct tcp_pcb *tcp_client;
 
     struct SensorData
     {
@@ -53,40 +43,9 @@ private:
     };
 
 public:
-    EnvironmentSensor() : paired(false), connection_handle(HCI_CON_HANDLE_INVALID)
+    EnvironmentSensor() : wifi_connected(false), tcp_client(nullptr)
     {
         pico_get_unique_board_id((pico_unique_board_id_t *)device_id);
-        sensor_value_handle = ATT_CHARACTERISTIC_12345678_1234_5678_1234_56789ABCDEF1_01_VALUE_HANDLE;
-        instance = this;
-    }
-
-    static uint16_t att_read_callback(hci_con_handle_t con_handle, uint16_t att_handle, uint16_t offset, uint8_t *buffer, uint16_t buffer_size)
-    {
-        UNUSED(con_handle);
-        UNUSED(att_handle);
-        UNUSED(offset);
-        UNUSED(buffer);
-        UNUSED(buffer_size);
-        return 0;
-    }
-
-    static int att_write_callback(hci_con_handle_t con_handle, uint16_t att_handle, uint16_t transaction_mode, uint16_t offset, uint8_t *buffer, uint16_t buffer_size)
-    {
-        UNUSED(con_handle);
-        UNUSED(att_handle);
-        UNUSED(transaction_mode);
-        UNUSED(offset);
-        UNUSED(buffer);
-        UNUSED(buffer_size);
-        return 0;
-    }
-
-    static void packet_handler_wrapper(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size)
-    {
-        if (instance)
-        {
-            instance->packet_handler_impl(packet_type, channel, packet, size);
-        }
     }
 
     bool readSHTC3(float &temperature, float &humidity)
@@ -146,6 +105,7 @@ public:
             return false;
         }
 
+        cyw43_arch_enable_sta_mode();
         printf("WiFi chip initialized\n");
 
         i2c_init(I2C_PORT, 100000);
@@ -168,76 +128,22 @@ public:
         return true;
     }
 
-    bool initializeBluetooth()
+    bool connectToWiFi()
     {
-        l2cap_init();
-        sm_init();
+        printf("Connecting to WiFi '%s'...\n", WIFI_SSID);
 
-        att_server_init(profile_data, att_read_callback, att_write_callback);
+        if (cyw43_arch_wifi_connect_timeout_ms(WIFI_SSID, WIFI_PASSWORD,
+                                               CYW43_AUTH_WPA2_AES_PSK, 30000))
+        {
+            printf("Failed to connect to WiFi\n");
+            return false;
+        }
 
-        sm_set_io_capabilities(IO_CAPABILITY_DISPLAY_ONLY);
-        sm_set_authentication_requirements(SM_AUTHREQ_SECURE_CONNECTION | SM_AUTHREQ_BONDING);
-        sm_use_fixed_passkey_in_display_role(PAIRING_PIN);
-
-        att_server_register_packet_handler(packet_handler_wrapper);
-        hci_event_callback_registration.callback = &packet_handler_wrapper;
-        hci_add_event_handler(&hci_event_callback_registration);
-
-        sm_event_callback_registration.callback = &packet_handler_wrapper;
-        sm_add_event_handler(&sm_event_callback_registration);
-
-        uint16_t adv_int_min = 0x0030;
-        uint16_t adv_int_max = 0x0030;
-        uint8_t adv_type = 0;
-        bd_addr_t null_addr;
-        memset(null_addr, 0, 6);
-        gap_advertisements_set_params(adv_int_min, adv_int_max, adv_type, 0, null_addr, 0x07, 0x00);
-        gap_advertisements_set_data(sizeof(adv_data), (uint8_t *)adv_data);
-        gap_advertisements_enable(1);
-
-        hci_power_control(HCI_POWER_ON);
-
-        printf("Bluetooth initialized\n");
+        wifi_connected = true;
+        printf("Connected to WiFi\n");
+        printf("IP Address: %s\n", ip4addr_ntoa(netif_ip4_addr(netif_list)));
 
         return true;
-    }
-
-    void packet_handler_impl(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size)
-    {
-        UNUSED(channel);
-        UNUSED(size);
-
-        if (packet_type != HCI_EVENT_PACKET)
-            return;
-
-        switch (hci_event_packet_get_type(packet))
-        {
-        case HCI_EVENT_DISCONNECTION_COMPLETE:
-            connection_handle = HCI_CON_HANDLE_INVALID;
-            paired = false;
-            printf("Disconnected\n");
-            gap_advertisements_enable(1);
-            break;
-
-        case SM_EVENT_JUST_WORKS_REQUEST:
-            sm_just_works_confirm(sm_event_just_works_request_get_handle(packet));
-            break;
-
-        case SM_EVENT_NUMERIC_COMPARISON_REQUEST:
-            sm_numeric_comparison_confirm(sm_event_passkey_display_number_get_handle(packet));
-            break;
-
-        case SM_EVENT_PAIRING_COMPLETE:
-            if (sm_event_pairing_complete_get_status(packet) == ERROR_CODE_SUCCESS)
-            {
-                printf("Paired\n");
-                paired = true;
-                connection_handle = sm_event_pairing_complete_get_handle(packet);
-                snprintf(pairing_token, sizeof(pairing_token),
-                         "TOKEN_%02X%02X%02X", device_id[0], device_id[1], device_id[2]);
-            }
-            break;
-        }
     }
 
     float readLightLevel()
@@ -264,23 +170,75 @@ public:
         return data;
     }
 
-    bool sendViaBluetooth(const SensorData &data)
+    static err_t tcp_client_sent(void *arg, struct tcp_pcb *tpcb, u16_t len)
     {
-        if (!paired || connection_handle == HCI_CON_HANDLE_INVALID)
+        printf("Data sent: %d bytes\n", len);
+        tcp_close(tpcb);
+        return ERR_OK;
+    }
+
+    static err_t tcp_client_connected(void *arg, struct tcp_pcb *tpcb, err_t err)
+    {
+        if (err != ERR_OK)
         {
+            printf("Connection failed\n");
+            return err;
+        }
+
+        printf("Connected to server\n");
+        return ERR_OK;
+    }
+
+    bool sendToWebApp(const SensorData &data)
+    {
+        if (!wifi_connected)
+        {
+            printf("WiFi not connected\n");
             return false;
         }
 
-        char payload[128];
-        snprintf(payload, sizeof(payload),
-                 "{\"id\":\"%02X%02X%02X\",\"temp\":%.1f,\"hum\":%.1f,\"light\":%.1f,\"time\":%lu,\"token\":\"%s\"}",
+        char json_data[256];
+        snprintf(json_data, sizeof(json_data),
+                 "{\"id\":\"%02X%02X%02X\",\"temp\":%.1f,\"hum\":%.1f,\"light\":%.1f,\"time\":%lu}",
                  device_id[0], device_id[1], device_id[2],
                  data.temperature, data.humidity, data.light_level,
-                 data.timestamp, pairing_token);
+                 data.timestamp);
 
-        att_server_notify(connection_handle, sensor_value_handle,
-                          (uint8_t *)payload, strlen(payload));
+        char request[512];
+        snprintf(request, sizeof(request),
+                 "POST /api/sensor-data HTTP/1.1\r\n"
+                 "Host: %s\r\n"
+                 "Content-Type: application/json\r\n"
+                 "Authorization: Bearer %s\r\n"
+                 "Content-Length: %d\r\n"
+                 "\r\n"
+                 "%s",
+                 WEBAPP_HOST, API_KEY, strlen(json_data), json_data);
 
+        ip_addr_t server_ip;
+        ipaddr_aton(WEBAPP_HOST, &server_ip);
+
+        tcp_client = tcp_new();
+        if (!tcp_client)
+        {
+            printf("Failed to create TCP client\n");
+            return false;
+        }
+
+        tcp_sent(tcp_client, tcp_client_sent);
+
+        err_t err = tcp_connect(tcp_client, &server_ip, WEBAPP_PORT, tcp_client_connected);
+        if (err != ERR_OK)
+        {
+            printf("TCP connect failed\n");
+            tcp_close(tcp_client);
+            return false;
+        }
+
+        tcp_write(tcp_client, request, strlen(request), TCP_WRITE_FLAG_COPY);
+        tcp_output(tcp_client);
+
+        printf("Data sent to webapp\n");
         return true;
     }
 
@@ -288,7 +246,7 @@ public:
     {
         if (!initialize())
             return;
-        if (!initializeBluetooth())
+        if (!connectToWiFi())
             return;
 
         printf("Starting sensor loop...\n");
@@ -300,19 +258,12 @@ public:
             printf("Temp: %.1f°C, Hum: %.1f%%, Light: %.1f%%\n",
                    data.temperature, data.humidity, data.light_level);
 
-            if (paired)
-            {
-                sendViaBluetooth(data);
-            }
+            sendToWebApp(data);
 
-            sleep_ms(2000);
+            sleep_ms(5000);
         }
     }
 };
-
-EnvironmentSensor *EnvironmentSensor::instance = nullptr;
-btstack_packet_callback_registration_t EnvironmentSensor::hci_event_callback_registration;
-btstack_packet_callback_registration_t EnvironmentSensor::sm_event_callback_registration;
 
 int main()
 {
