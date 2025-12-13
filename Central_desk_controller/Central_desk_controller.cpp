@@ -8,7 +8,7 @@
 
 #define WIFI_SSID "YOUR_WIFI_SSID"
 #define WIFI_PASSWORD "YOUR_WIFI_PASSWORD"
-#define WEBAPP_HOST "192.168.1.100"
+#define WEBAPP_HOST "192.168.1.100" // Replace with actual webapp IP
 #define WEBAPP_PORT 5000
 #define API_KEY "example_api_key"
 

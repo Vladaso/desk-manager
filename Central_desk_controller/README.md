@@ -3,7 +3,9 @@
 ## How to Run
 
 1. **Install VS Code Extension**: Install the "Raspberry Pi Pico" extension in VS Code
-2. **Compile**: Use the Pico extension to compile the project (this also builds it - first compile takes a while)
+2. **Build**: 
+   - Use the Pico extension to compile the project (first compile takes a while)
+   - If compile doesn't build, run `cmake -G Ninja` in the project folder, then compile again
 3. **Upload**:
    - Hold the white BOOTSEL button on your Pico W
    - While holding it, plug in the USB cable
