@@ -3,7 +3,7 @@ name: desk-manager
 
 services:
   postgres:
-    image: postgres:latest
+    image: postgres:16.4-alpine # postgres:latest
     container_name: postgres
     ports:
       - "5432:5432"
