@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include "pico/stdlib.h"
 #include "pico/cyw43_arch.h"
+#include "pico/unique_id.h"
 #include "lwip/pbuf.h"
 #include "lwip/tcp.h"
 #include "lwip/dns.h"
@@ -20,10 +21,23 @@ private:
     bool wifi_connected;
     struct tcp_pcb *tcp_client;
     bool button_pressed_last;
+    uint8_t device_id[6];
+    char serial_number[20];
+
+    void generateSerialNumber()
+    {
+        snprintf(serial_number, sizeof(serial_number),
+                 "BUTN-%02X%02X-%02X%02X-%02X%02X",
+                 device_id[0], device_id[1],
+                 device_id[2], device_id[3],
+                 device_id[4], device_id[5]);
+    }
 
 public:
     ButtonController() : wifi_connected(false), tcp_client(nullptr), button_pressed_last(false)
     {
+        pico_get_unique_board_id((pico_unique_board_id_t *)device_id);
+        generateSerialNumber();
     }
 
     bool initialize()
@@ -44,6 +58,7 @@ public:
         gpio_pull_up(BUTTON_PIN);
 
         printf("Button Controller initialized\n");
+        printf("Serial Number: %s\n", serial_number);
 
         return true;
     }
@@ -93,9 +108,10 @@ public:
             return false;
         }
 
-        char json_data[128];
+        char json_data[256];
         snprintf(json_data, sizeof(json_data),
-                 "{\"button\":\"pressed\",\"time\":%lu}",
+                 "{\"serial\":\"%s\",\"button\":\"pressed\",\"time\":%lu}",
+                 serial_number,
                  to_ms_since_boot(get_absolute_time()));
 
         char request[512];
@@ -153,6 +169,7 @@ public:
             if (button_pressed && !button_pressed_last)
             {
                 printf("Button pressed!\n");
+                printf("Serial: %s\n", serial_number);
                 sendButtonPress();
             }
 

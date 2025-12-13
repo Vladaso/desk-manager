@@ -30,6 +30,7 @@ class EnvironmentSensor
 {
 private:
     uint8_t device_id[6];
+    char serial_number[20];
     bool wifi_connected;
     struct tcp_pcb *tcp_client;
 
@@ -42,10 +43,20 @@ private:
         uint8_t device_id[6];
     };
 
+    void generateSerialNumber()
+    {
+        snprintf(serial_number, sizeof(serial_number),
+                 "ENVI-%02X%02X-%02X%02X-%02X%02X",
+                 device_id[0], device_id[1],
+                 device_id[2], device_id[3],
+                 device_id[4], device_id[5]);
+    }
+
 public:
     EnvironmentSensor() : wifi_connected(false), tcp_client(nullptr)
     {
         pico_get_unique_board_id((pico_unique_board_id_t *)device_id);
+        generateSerialNumber();
     }
 
     bool readSHTC3(float &temperature, float &humidity)
@@ -124,6 +135,7 @@ public:
             printf("%02X", device_id[i]);
         }
         printf("\n");
+        printf("Serial Number: %s\n", serial_number);
 
         return true;
     }
@@ -197,9 +209,10 @@ public:
             return false;
         }
 
-        char json_data[256];
+        char json_data[320];
         snprintf(json_data, sizeof(json_data),
-                 "{\"id\":\"%02X%02X%02X\",\"temp\":%.1f,\"hum\":%.1f,\"light\":%.1f,\"time\":%lu}",
+                 "{\"serial\":\"%s\",\"id\":\"%02X%02X%02X\",\"temp\":%.1f,\"hum\":%.1f,\"light\":%.1f,\"time\":%lu}",
+                 serial_number,
                  device_id[0], device_id[1], device_id[2],
                  data.temperature, data.humidity, data.light_level,
                  data.timestamp);
@@ -257,6 +270,7 @@ public:
 
             printf("Temp: %.1f°C, Hum: %.1f%%, Light: %.1f%%\n",
                    data.temperature, data.humidity, data.light_level);
+            printf("Serial: %s\n", serial_number);
 
             sendToWebApp(data);
 
