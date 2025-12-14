@@ -82,7 +82,7 @@ export function DesksSection() {
       if (!response.ok) {
         throw new Error((result as { message?: string }).message ?? 'Failed to load desks')
       }
-      return result as DeskListResponse
+      return result as unknown as DeskListResponse
     },
     enabled: !!organizationId,
     refetchInterval: organizationId ? 5000 : false,
