@@ -13,6 +13,7 @@ import {
 } from '@/db/schema'
 import type { DeskDesiredState, DeskReportedState, DeskSnapshotResponse, DeskTwin } from './types'
 import { mapSnapshotToReportedState } from './mappers'
+import { MIN_HEIGHT_DEFAULT, MAX_HEIGHT_DEFAULT } from '@desk-manager/shared'
 
 type UpsertDeskInput = {
   organizationId: string
@@ -22,8 +23,6 @@ type UpsertDeskInput = {
 }
 
 export class DeskTwinStore {
-  static readonly DEFAULT_MIN_HEIGHT = 680
-  static readonly DEFAULT_MAX_HEIGHT = 1320
   static readonly RECENT_EVENT_WINDOW_MS = 10 * 60 * 1000
 
   constructor(private readonly database = db) {}
@@ -134,8 +133,8 @@ export class DeskTwinStore {
       .insert(deskMetadata)
       .values({
         deskId,
-        minHeightMm: DeskTwinStore.DEFAULT_MIN_HEIGHT,
-        maxHeightMm: DeskTwinStore.DEFAULT_MAX_HEIGHT,
+        minHeightMm: MIN_HEIGHT_DEFAULT,
+        maxHeightMm: MAX_HEIGHT_DEFAULT,
         nominalSpeedMms: 32,
         updatedAt: new Date(),
       })

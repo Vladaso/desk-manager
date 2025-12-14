@@ -1,11 +1,7 @@
 import { Hono } from 'hono'
-import { z } from 'zod'
 import { zValidator } from '@hono/zod-validator'
 import type { ExtendedContext } from '@/types'
 import { getActiveOrganization } from '@/lib/auth/organization'
-import { WiFi2BleClient } from '@/lib/api/wifi2ble-client'
-import { DeskService } from '@/lib/desks/desk-service'
-import { DeskTwinStore } from '@/lib/desks/twin-store'
 import { db } from '@/db/db'
 import {
   desk,
@@ -20,53 +16,14 @@ import { count, eq, and, gte, lte, sql, inArray, desc } from 'drizzle-orm'
 import { isPollerActive, setOrganizationStatus } from '@/lib/desks/polling-manager'
 import { requiredRole } from '@/middleware/auth-middleware'
 import { randomUUID } from 'node:crypto'
-
-const moveDeskSchema = z.object({
-  positionMm: z.number().int().min(500).max(1400),
-  priority: z.number().int().min(1).max(1000).optional(),
-  idempotencyKey: z.string().max(128).optional(),
-  holdSeconds: z.number().int().min(10).max(600).optional(),
-})
-
-const assignDeskSchema = z.object({
-  userId: z.string().min(1).optional(),
-  email: z.string().email().optional(),
-  role: z.string().min(1).max(64).optional(),
-})
-
-const unassignDeskSchema = z.object({
-  userId: z.string().min(1),
-})
-
-const presetSchema = z.object({
-  heightMm: z.coerce.number().int().min(500).max(1400),
-})
-
-const presetScheduleSchema = z.object({
-  presetId: z.string().min(1),
-  timeOfDay: z
-    .string()
-    .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
-    .optional(),
-  executeAt: z.string().datetime().optional(),
-  daysOfWeek: z.array(z.enum(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'])).optional(),
-})
-
-const store = new DeskTwinStore()
-
-const createDeskService = (organizationId: string, wifiBleBoxUrl: string) => {
-  const apiKey = process.env.WIFI2BLE_BOX_API_KEY
-  if (!apiKey) {
-    throw new Error('WIFI2BLE_BOX_API_KEY is not configured')
-  }
-  const client = new WiFi2BleClient(wifiBleBoxUrl, apiKey)
-  return new DeskService(organizationId, client, store)
-}
-
-const resolveWifiBleUrl = (orgUrl?: string | null) => {
-  if (orgUrl) return orgUrl
-  return process.env.WIFI2BLE_BASE_URL || 'http://localhost:5000'
-}
+import { Desks } from '@/lib/desks'
+import {
+  assignDeskSchema,
+  moveDeskSchema,
+  presetScheduleSchema,
+  presetSchema,
+  unassignDeskSchema,
+} from '@desk-manager/shared'
 
 export const desksRouter = new Hono<ExtendedContext>()
   .get('/status', async (c) => {
@@ -99,7 +56,7 @@ export const desksRouter = new Hono<ExtendedContext>()
       return c.json({ message: 'Organization not found' }, 404)
     }
 
-    const twinStore = store
+    const twinStore = Desks.store
     const desks = await twinStore.listTwinsByOrganization(organization.id)
     const deskIds = desks.map((d) => d.deskId)
     const metadataRows = await twinStore.listMetadataByDeskIds(deskIds)
@@ -155,16 +112,16 @@ export const desksRouter = new Hono<ExtendedContext>()
       return c.json({ message: 'Desk not found' }, 404)
     }
 
-    const twin = await store.getShadow(deskId)
+    const twin = await Desks.store.getShadow(deskId)
     if (!twin) {
       return c.json({ message: 'Desk not found' }, 404)
     }
 
     // Enrich with metadata, commands, events, and assignments
-    const metadata = await store.getMetadata(deskId)
-    const [latestCommand] = await store.listLatestCommands([deskId])
-    const [latestEvent] = await store.listLatestEvents([deskId])
-    const assignmentRows = await store.listAssignmentsByDeskIds([deskId])
+    const metadata = await Desks.store.getMetadata(deskId)
+    const [latestCommand] = await Desks.store.listLatestCommands([deskId])
+    const [latestEvent] = await Desks.store.listLatestEvents([deskId])
+    const assignmentRows = await Desks.store.listAssignmentsByDeskIds([deskId])
 
     const assignedTo = assignmentRows.map((row) => ({
       id: row.userId,
@@ -175,6 +132,7 @@ export const desksRouter = new Hono<ExtendedContext>()
 
     const enriched = {
       ...twin,
+      name: dbDesk.name,
       metadata: metadata ?? null,
       latestCommand: latestCommand ?? null,
       latestEvent: latestEvent ?? null,
@@ -238,7 +196,7 @@ export const desksRouter = new Hono<ExtendedContext>()
       return c.json({ message: 'Desk not found' }, 404)
     }
 
-    const metadata = await store.getMetadata(deskId)
+    const metadata = await Desks.store.getMetadata(deskId)
     if (!metadata) {
       return c.json({ message: 'Metadata not found' }, 404)
     }
@@ -260,7 +218,7 @@ export const desksRouter = new Hono<ExtendedContext>()
       return c.json({ message: 'Desk not found' }, 404)
     }
 
-    const commands = await store.listLatestCommands([deskId])
+    const commands = await Desks.store.listLatestCommands([deskId])
     return c.json({ commands })
   })
   .get('/:deskId/events', async (c) => {
@@ -278,7 +236,7 @@ export const desksRouter = new Hono<ExtendedContext>()
       return c.json({ message: 'Desk not found' }, 404)
     }
 
-    const events = await store.listEventsForDesk(deskId, 10)
+    const events = await Desks.store.listEventsForDesk(deskId, 10)
     return c.json({ events })
   })
   .post('/:deskId/sync', async (c) => {
@@ -288,9 +246,9 @@ export const desksRouter = new Hono<ExtendedContext>()
       return c.json({ message: 'Organization not found' }, 404)
     }
 
-    const service = createDeskService(
+    const service = Desks.createDeskService(
       organization.id,
-      resolveWifiBleUrl(organization.wifiBleBoxUrl)
+      Desks.resolveWifiBleUrl(organization.wifiBleBoxUrl)
     )
     const deskId = c.req.param('deskId')
     const twin = await service.syncDesk(deskId)
@@ -303,9 +261,9 @@ export const desksRouter = new Hono<ExtendedContext>()
       return c.json({ message: 'Organization not found' }, 404)
     }
 
-    const service = createDeskService(
+    const service = Desks.createDeskService(
       organization.id,
-      resolveWifiBleUrl(organization.wifiBleBoxUrl)
+      Desks.resolveWifiBleUrl(organization.wifiBleBoxUrl)
     )
     const desks = await service.syncAllDesks()
     await setOrganizationStatus(organization.id, 'connected', new Date())
@@ -319,9 +277,9 @@ export const desksRouter = new Hono<ExtendedContext>()
     }
 
     try {
-      const service = createDeskService(
+      const service = Desks.createDeskService(
         organization.id,
-        resolveWifiBleUrl(organization.wifiBleBoxUrl)
+        Desks.resolveWifiBleUrl(organization.wifiBleBoxUrl)
       )
       const deskId = c.req.param('deskId')
       const { positionMm, priority, idempotencyKey, holdSeconds } = c.req.valid('json')
@@ -399,7 +357,7 @@ export const desksRouter = new Hono<ExtendedContext>()
       return c.json({ message: 'Desk not found' }, 404)
     }
 
-    const assignments = await store.listAssignmentsByDeskIds([deskId])
+    const assignments = await Desks.store.listAssignmentsByDeskIds([deskId])
     return c.json({
       assignments: assignments.map((assignment) => ({
         id: assignment.userId,
@@ -846,11 +804,11 @@ export const desksRouter = new Hono<ExtendedContext>()
         return c.json({ message: 'Organization WiFi2BLE endpoint unavailable' }, 400)
       }
       const { positionMm } = c.req.valid('json')
-      const service = createDeskService(
+      const service = Desks.createDeskService(
         organization.id,
-        resolveWifiBleUrl(organization.wifiBleBoxUrl)
+        Desks.resolveWifiBleUrl(organization.wifiBleBoxUrl)
       )
-      const desks = await store.listTwinsByOrganization(organization.id)
+      const desks = await Desks.store.listTwinsByOrganization(organization.id)
 
       const results = await Promise.all(
         desks.map(async (d) => {

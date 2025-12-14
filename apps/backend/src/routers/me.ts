@@ -4,6 +4,7 @@ import { db } from '@/db/db'
 import { desk, deskAssignment, deskMetadata, deskStateTimeseries } from '@/db/schema'
 import { and, eq, gte, inArray, sql } from 'drizzle-orm'
 import { getActiveOrganization } from '@/lib/auth/organization'
+import { MIN_HEIGHT_DEFAULT, MAX_HEIGHT_DEFAULT } from '@desk-manager/shared'
 
 type DailySitStand = {
   date: string
@@ -16,9 +17,6 @@ type DeskSitStand = {
   sitMinutes: number
   standMinutes: number
 }
-
-const DEFAULT_MIN_HEIGHT = 680
-const DEFAULT_MAX_HEIGHT = 1320
 
 export const meRouter = new Hono<ExtendedContext>()
   /**
@@ -117,8 +115,8 @@ export const meRouter = new Hono<ExtendedContext>()
 
     const thresholdMap = new Map<string, number>()
     for (const row of metadataRows) {
-      const min = row.minHeightMm ?? DEFAULT_MIN_HEIGHT
-      const max = row.maxHeightMm ?? DEFAULT_MAX_HEIGHT
+      const min = row.minHeightMm ?? MIN_HEIGHT_DEFAULT
+      const max = row.maxHeightMm ?? MAX_HEIGHT_DEFAULT
       const midpoint = Math.round((min + max) / 2)
       thresholdMap.set(row.deskId, row.sitStandThresholdMm ?? midpoint)
     }
@@ -129,7 +127,7 @@ export const meRouter = new Hono<ExtendedContext>()
     // Process each desk separately to keep the logic easy to understand.
     for (const deskId of deskIds) {
       const threshold =
-        thresholdMap.get(deskId) ?? Math.round((DEFAULT_MIN_HEIGHT + DEFAULT_MAX_HEIGHT) / 2)
+        thresholdMap.get(deskId) ?? Math.round((MIN_HEIGHT_DEFAULT + MAX_HEIGHT_DEFAULT) / 2)
 
       const rows = await db
         .select({

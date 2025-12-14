@@ -83,10 +83,8 @@ export default function Analytics() {
             shadowRadius={3.84}
           >
             <View flexDirection={'row'} alignItems={'center'} gap={'$2'} marginBottom={'$2'}>
-              <Clock strokeWidth={1.5} size={18} color={'$colorSubtle'} />
-              <Text fontSize={12} color={'$colorSubtle'}>
-                This Week
-              </Text>
+              <Clock strokeWidth={1.5} size={18} />
+              <Text fontSize={12}>This Week</Text>
             </View>
             <Text fontSize={28} fontWeight={'bold'}>
               22.3h
@@ -111,10 +109,8 @@ export default function Analytics() {
             shadowRadius={3.84}
           >
             <View flexDirection={'row'} alignItems={'center'} gap={'$2'} marginBottom={'$2'}>
-              <Activity strokeWidth={1.5} size={18} color={'$colorSubtle'} />
-              <Text fontSize={12} color={'$colorSubtle'}>
-                Adjustments
-              </Text>
+              <Activity strokeWidth={1.5} size={18} />
+              <Text fontSize={12}>Adjustments</Text>
             </View>
             <Text fontSize={28} fontWeight={'bold'}>
               156
@@ -153,7 +149,7 @@ export default function Analytics() {
             shadowOpacity={0.15}
             shadowRadius={3.84}
           >
-            <Text fontSize={14} color={'$colorSubtle'} marginBottom={'$3'}>
+            <Text fontSize={14} marginBottom={'$3'}>
               Hours per day
             </Text>
             <BarChart
@@ -202,7 +198,7 @@ export default function Analytics() {
             shadowOpacity={0.15}
             shadowRadius={3.84}
           >
-            <Text fontSize={14} color={'$colorSubtle'} marginBottom={'$3'}>
+            <Text fontSize={14} marginBottom={'$3'}>
               Total hours per week (last 8 weeks)
             </Text>
             <LineChart
@@ -285,15 +281,11 @@ export default function Analytics() {
             <View marginTop={'$3'} gap={'$2'}>
               <View flexDirection={'row'} alignItems={'center'} gap={'$2'}>
                 <View width={10} height={10} borderRadius={5} backgroundColor={accentColor} />
-                <Text fontSize={12} color={'$colorSubtle'}>
-                  Standing (65%)
-                </Text>
+                <Text fontSize={12}>Standing (65%)</Text>
               </View>
               <View flexDirection={'row'} alignItems={'center'} gap={'$2'}>
                 <View width={10} height={10} borderRadius={5} backgroundColor={'#E5E7EB'} />
-                <Text fontSize={12} color={'$colorSubtle'}>
-                  Sitting (35%)
-                </Text>
+                <Text fontSize={12}>Sitting (35%)</Text>
               </View>
             </View>
           </View>
@@ -332,9 +324,7 @@ export default function Analytics() {
               {activityData.map((item, index) => (
                 <View key={index.toString()} flexDirection={'row'} alignItems={'center'} gap={'$2'}>
                   <View width={10} height={10} borderRadius={5} backgroundColor={item.color} />
-                  <Text fontSize={12} color={'$colorSubtle'}>
-                    {item.label}
-                  </Text>
+                  <Text fontSize={12}>{item.label}</Text>
                 </View>
               ))}
             </View>

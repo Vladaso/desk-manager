@@ -28,6 +28,7 @@ export type DeskMetadata = {
 
 export type DeskTwinResponse = {
   deskId: string
+  name: string
   assignedTo?: Array<{ id: string; name: string; email?: string; role?: string }>
   reported: {
     positionMm: number

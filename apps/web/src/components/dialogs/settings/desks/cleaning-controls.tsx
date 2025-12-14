@@ -10,7 +10,7 @@ type CleaningControlsProps = {
 
 export function CleaningControls({ onBulkMove, isPending }: CleaningControlsProps) {
   return (
-    <Card>
+    <Card className="shadow-none">
       <CardHeader>
         <CardTitle className="text-sm">Cleaning controls</CardTitle>
       </CardHeader>

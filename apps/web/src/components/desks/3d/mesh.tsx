@@ -1,7 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-
-const MIN_HEIGHT_MM = 680
-const MAX_HEIGHT_MM = 1320
+import { MIN_HEIGHT_DEFAULT, MAX_HEIGHT_DEFAULT } from '@desk-manager/shared'
 
 type DeskMeshProps = {
   layoutX: number
@@ -56,8 +54,8 @@ export function DeskMesh({
   }, [heightMm])
 
   const normalized = (() => {
-    const clamped = Math.min(Math.max(smoothedHeight, MIN_HEIGHT_MM), MAX_HEIGHT_MM)
-    return (clamped - MIN_HEIGHT_MM) / (MAX_HEIGHT_MM - MIN_HEIGHT_MM)
+    const clamped = Math.min(Math.max(smoothedHeight, MIN_HEIGHT_DEFAULT), MAX_HEIGHT_DEFAULT)
+    return (clamped - MIN_HEIGHT_DEFAULT) / (MAX_HEIGHT_DEFAULT - MIN_HEIGHT_DEFAULT)
   })()
 
   // Map height to world units so low desks are clearly above ground,

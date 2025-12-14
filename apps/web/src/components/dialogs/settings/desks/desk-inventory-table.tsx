@@ -8,7 +8,7 @@ import type {
   MAX_HEIGHT_DEFAULT,
   ACTIVE_COMMAND_WINDOW_MS,
   EVENT_VALIDITY_MS,
-} from './types'
+} from '@desk-manager/shared'
 
 type DeskInventoryTableProps = {
   desks: DeskTwinResponse[]

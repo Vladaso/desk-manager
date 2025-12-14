@@ -1,7 +1,5 @@
-import { Text, View, ScrollView } from 'tamagui'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { Text, View, ScrollView, Image } from 'tamagui'
 import Navbar from '@/components/common/navbar'
-import { Image } from 'expo-image'
 import {
   Button as SwiftUIButton,
   ContextMenu as SwiftUIContextMenu,
@@ -9,6 +7,7 @@ import {
 } from '@expo/ui/swift-ui'
 import {
   ArrowRightToLine,
+  BrushCleaning,
   ChevronDown,
   ChevronUp,
   CircleAlert,
@@ -22,29 +21,48 @@ import {
 import { Alert, Dimensions, Platform, TouchableOpacity } from 'react-native'
 import { router } from 'expo-router'
 import { useEffect, useRef, useState } from 'react'
-import { AppState } from 'react-native'
-import {
-  startListening,
-  addChangeListener,
-  removeListener,
-  disableListening,
-  sendToWatch,
-} from '@/modules/watch-module'
+// import { AppState } from 'react-native'
+// import {
+//   startListening,
+//   addChangeListener,
+//   removeListener,
+//   disableListening,
+//   sendToWatch,
+// } from '@/modules/watch-module'
 import DeskSelector from '@/components/desks/desk-selector'
 import { useDesks } from '@/lib/providers/desks-provider'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { client } from '@/lib/api/client'
 import type { DeskPreset } from '../../../../backend/src/db/schema'
 import { toast } from 'sonner-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useAuth } from '@/lib/providers/auth-provider'
+import { MAX_HEIGHT_DEFAULT } from '@desk-manager/shared'
 
 export default function Index() {
   const insets = useSafeAreaInsets()
   const queryClient = useQueryClient()
   const { desk, desks, selectedDeskId, setSelectedDeskId } = useDesks()
+  const { user } = useAuth()
 
   const [heightUpdateMode, setHeightUpdateMode] = useState<'up' | 'down' | null>(null)
   const [height, setHeight] = useState(0)
   const isLongPressActive = useRef(false)
+
+  const { mutate: moveDesk } = useMutation({
+    mutationFn: async (positionMm: number) => {
+      const response = await client.api.desks[':deskId'].move.$post({
+        param: { deskId: selectedDeskId ?? '' },
+        json: { positionMm },
+      })
+      const result = await response.json()
+      if (!response.ok) {
+        toast.error((result as { message?: string }).message ?? 'Failed to move desk')
+        throw new Error((result as { message?: string }).message ?? 'Failed to move desk')
+      }
+      return result
+    },
+  })
 
   useEffect(() => {
     if (desk) {
@@ -52,61 +70,62 @@ export default function Index() {
     }
   }, [desk])
 
-  const sendHeightToWatch = async (finalHeight: number) => {
-    try {
-      await sendToWatch({ height: finalHeight })
-    } catch (error) {
-      console.error('Error sending height to watch:', error)
-    }
-  }
+  // const sendHeightToWatch = async (finalHeight: number) => {
+  //   try {
+  //     await sendToWatch({ height: finalHeight })
+  //   } catch (error) {
+  //     console.error('Error sending height to watch:', error)
+  //   }
+  // }
 
   const handlePresetSelect = (preset: DeskPreset) => {
     setHeight(preset.heightMm)
-    sendHeightToWatch(preset.heightMm)
+    moveDesk(preset.heightMm)
+    // sendHeightToWatch(preset.heightMm)
   }
 
   const handleAndroidMoreMenu = (preset: DeskPreset) => {
     Alert.alert('Delete preset', 'Are you sure you want to delete this preset?', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: () => console.log('delete', preset) },
+      { text: 'Delete', style: 'destructive', onPress: async () => await deletePreset(preset.id) },
     ])
   }
 
-  const appState = useRef(AppState.currentState)
-  useEffect(() => {
-    startListening()
+  // const appState = useRef(AppState.currentState)
+  // useEffect(() => {
+  //   startListening()
 
-    addChangeListener((val) => {
-      setHeight(val.height)
-    })
+  //   addChangeListener((val) => {
+  //     setHeight(val.height)
+  //   })
 
-    return () => {
-      removeListener()
-    }
-  }, [])
+  //   return () => {
+  //     removeListener()
+  //   }
+  // }, [])
 
-  useEffect(() => {
-    const subscription = AppState.addEventListener('change', (nextAppState) => {
-      if (nextAppState === 'inactive') {
-        disableListening()
-        removeListener()
-      }
+  // useEffect(() => {
+  //   const subscription = AppState.addEventListener('change', (nextAppState) => {
+  //     if (nextAppState === 'inactive') {
+  //       disableListening()
+  //       removeListener()
+  //     }
 
-      if (appState.current.match(/inactive|background/) && nextAppState === 'active') {
-        startListening()
+  //     if (appState.current.match(/inactive|background/) && nextAppState === 'active') {
+  //       startListening()
 
-        addChangeListener((val) => {
-          setHeight(val.height)
-        })
-      }
+  //       addChangeListener((val) => {
+  //         setHeight(val.height)
+  //       })
+  //     }
 
-      appState.current = nextAppState
-    })
+  //     appState.current = nextAppState
+  //   })
 
-    return () => {
-      subscription.remove()
-    }
-  }, [])
+  //   return () => {
+  //     subscription.remove()
+  //   }
+  // }, [])
 
   useEffect(() => {
     if (!heightUpdateMode) return
@@ -130,7 +149,7 @@ export default function Index() {
     if (!isLongPressActive.current) {
       const newHeight = height + 1
       setHeight(newHeight)
-      sendHeightToWatch(newHeight)
+      // sendHeightToWatch(newHeight)
     }
   }
 
@@ -142,7 +161,8 @@ export default function Index() {
   const handleUpPressOut = () => {
     if (isLongPressActive.current) {
       setHeightUpdateMode(null)
-      sendHeightToWatch(height)
+      moveDesk(height)
+      // sendHeightToWatch(height)
       setTimeout(() => {
         isLongPressActive.current = false
       }, 100)
@@ -154,7 +174,7 @@ export default function Index() {
       if (height <= 0) return
       const newHeight = height - 1
       setHeight(newHeight)
-      sendHeightToWatch(newHeight)
+      // sendHeightToWatch(newHeight)
     }
   }
 
@@ -166,7 +186,8 @@ export default function Index() {
   const handleDownPressOut = () => {
     if (isLongPressActive.current) {
       setHeightUpdateMode(null)
-      sendHeightToWatch(height)
+      moveDesk(height)
+      // sendHeightToWatch(height)
       setTimeout(() => {
         isLongPressActive.current = false
       }, 100)
@@ -207,8 +228,10 @@ export default function Index() {
 
   const { mutateAsync: deletePreset } = useMutation({
     mutationFn: async (presetId: string) => {
+      console.log('deletePreset', presetId, selectedDeskId)
+      if (!selectedDeskId) return
       const response = await client.api.desks[':deskId'].presets[':presetId'].$delete({
-        param: { deskId: selectedDeskId ?? '', presetId },
+        param: { deskId: selectedDeskId, presetId },
       })
       const result = await response.json()
       if (!response.ok) {
@@ -220,6 +243,23 @@ export default function Index() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['deskPresets', selectedDeskId] })
       toast.success('Preset deleted')
+    },
+  })
+
+  const { mutateAsync: cleanDesk } = useMutation({
+    mutationFn: async () => {
+      const response = await client.api.desks.cleaning['move-all'].$post({
+        json: { positionMm: MAX_HEIGHT_DEFAULT },
+      })
+      const result = await response.json()
+      if (!response.ok) {
+        toast.error((result as { message?: string }).message ?? 'Failed to clean desk')
+        return
+      }
+      return result
+    },
+    onSuccess: () => {
+      toast.success('Cleaning mode dispatched')
     },
   })
 
@@ -259,7 +299,7 @@ export default function Index() {
         >
           <View flexDirection={'column'} gap={'$1'}>
             <Text textTransform={'uppercase'} fontSize={'$3'} fontWeight={'bold'}>
-              {desk.name}
+              {desk?.name}
             </Text>
 
             <View flexDirection={'row'} alignItems={'center'} gap={'$2'}>
@@ -285,23 +325,45 @@ export default function Index() {
             </View>
           </View>
 
-          <TouchableOpacity activeOpacity={0.7} onPress={() => router.push('/office-map')}>
-            <View
-              backgroundColor={'white'}
-              width={50}
-              height={50}
-              borderRadius={'100%'}
-              alignItems={'center'}
-              justifyContent={'center'}
-              shadowColor={'gray'}
-              shadowOffset={{ width: 0, height: 2 }}
-              shadowOpacity={0.25}
-              shadowRadius={3.84}
-              elevationAndroid={5}
-            >
-              <MapIcon strokeWidth={1.5} size={24} />
-            </View>
-          </TouchableOpacity>
+          <View flexDirection={'row'} alignItems={'center'} gap={'$3'}>
+            {user.role === 'cleaner' && (
+              <TouchableOpacity activeOpacity={0.7} onPress={async () => await cleanDesk()}>
+                <View
+                  backgroundColor={'white'}
+                  width={50}
+                  height={50}
+                  borderRadius={'100%'}
+                  alignItems={'center'}
+                  justifyContent={'center'}
+                  shadowColor={'gray'}
+                  shadowOffset={{ width: 0, height: 2 }}
+                  shadowOpacity={0.25}
+                  shadowRadius={3.84}
+                  elevationAndroid={5}
+                >
+                  <BrushCleaning strokeWidth={1.5} size={24} />
+                </View>
+              </TouchableOpacity>
+            )}
+
+            <TouchableOpacity activeOpacity={0.7} onPress={() => router.push('/office-map')}>
+              <View
+                backgroundColor={'white'}
+                width={50}
+                height={50}
+                borderRadius={'100%'}
+                alignItems={'center'}
+                justifyContent={'center'}
+                shadowColor={'gray'}
+                shadowOffset={{ width: 0, height: 2 }}
+                shadowOpacity={0.25}
+                shadowRadius={3.84}
+                elevationAndroid={5}
+              >
+                <MapIcon strokeWidth={1.5} size={24} />
+              </View>
+            </TouchableOpacity>
+          </View>
         </View>
 
         <Text fontSize={22} fontWeight={'600'} marginTop={'$1'} paddingHorizontal={'$3.5'}>
@@ -418,7 +480,7 @@ export default function Index() {
                 </TouchableOpacity>
               ) : (
                 <SwiftUIHost key={preset.id}>
-                  <SwiftUIContextMenu>
+                  <SwiftUIContextMenu activationMethod="longPress">
                     <SwiftUIContextMenu.Items>
                       <SwiftUIButton
                         systemImage="trash"
@@ -498,7 +560,7 @@ export default function Index() {
             </Text>
 
             <View marginTop={'$6'} flexDirection={'row'} justifyContent={'space-between'}>
-              <TouchableOpacity activeOpacity={0.7} onPress={() => {}}>
+              <TouchableOpacity activeOpacity={0.7}>
                 <Text fontSize={16} fontWeight={'bold'}>
                   Skip
                 </Text>
@@ -506,7 +568,6 @@ export default function Index() {
 
               <TouchableOpacity
                 activeOpacity={0.7}
-                onPress={() => {}}
                 style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
               >
                 <Text fontSize={16} fontWeight={'bold'} color={'$default-green'}>

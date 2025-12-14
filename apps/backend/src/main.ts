@@ -8,6 +8,8 @@ import { authMiddleware } from './middleware/auth-middleware'
 import { organizationsRouter } from './routers/organizations'
 import { desksRouter } from './routers/desks'
 import { meRouter } from './routers/me'
+import { deviceGatewayRouter } from './routers/deviceGateway'
+import { devicesRouter } from './routers/devices'
 
 const app = new Hono<ExtendedContext>()
   .use(logger())
@@ -27,11 +29,13 @@ const app = new Hono<ExtendedContext>()
   .on(['POST', 'GET'], '/api/auth/*', (c) => {
     return auth.handler(c.req.raw)
   })
-  .use(authMiddleware)
   .basePath('/api')
+  .route('/device-gateway', deviceGatewayRouter)
+  .use(authMiddleware)
   .route('/organizations', organizationsRouter)
   .route('/desks', desksRouter)
   .route('/me', meRouter)
+  .route('/devices', devicesRouter)
 
 export type BackendRouterType = typeof app
 

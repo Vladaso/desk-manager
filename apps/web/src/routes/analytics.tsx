@@ -175,11 +175,8 @@ function AnalyticsPage() {
             )}
           </div>
           <div className="flex items-center gap-3 text-sm">
-            <Link to="/desks-3d" className="text-primary hover:underline">
-              3D view
-            </Link>
-            <Link to="/desks" className="text-primary hover:underline">
-              ← Back to Desk Telemetry
+            <Link to="/" className="text-primary hover:underline">
+              ← Back to Home
             </Link>
           </div>
         </div>

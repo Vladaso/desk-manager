@@ -6,7 +6,7 @@ import {
   type removeMemberSchema,
   type updateMemberRoleSchema,
 } from '@desk-manager/shared'
-import { addDeviceSchema, type addMemberToOrganizationSchema } from '@desk-manager/shared'
+import type { addMemberToOrganizationSchema } from '@desk-manager/shared'
 import { authClient } from '@/lib/auth/client'
 import { client } from '@/lib/api/client'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -37,13 +37,6 @@ export default function SettingsDialog() {
   const { data: session } = authClient.useSession()
   const { open, startingSection, setOpen } = Modals.useSettingsDialog()
   const organizationId = session?.user.organization?.id ?? null
-
-  const addDeviceForm = useForm<z.infer<typeof addDeviceSchema>>({
-    resolver: zodResolver(addDeviceSchema),
-    defaultValues: {
-      serialNumber: '',
-    },
-  })
 
   const updateOrganizationForm = useForm<z.infer<typeof updateOrganizationSchema>>({
     resolver: zodResolver(updateOrganizationSchema),
@@ -182,13 +175,6 @@ export default function SettingsDialog() {
   })
 
   const isSyncing = manualSyncMutation.isPending
-
-  const handleAddDevice = async (data: z.infer<typeof addDeviceSchema>) => {
-    // TODO: Implement device API endpoint
-    console.log('Adding device:', data)
-    addDeviceForm.reset()
-    toast.success('Device registered successfully')
-  }
 
   const handleManualSync = async () => {
     if (isSyncing) return
@@ -336,11 +322,7 @@ export default function SettingsDialog() {
               {startingSection === 'desks' && <DesksSection />}
 
               {startingSection === 'devices' && (
-                <DevicesSection
-                  canManageMembers={canManageMembers}
-                  addDeviceForm={addDeviceForm}
-                  onAddDevice={handleAddDevice}
-                />
+                <DevicesSection canManageMembers={canManageMembers} />
               )}
             </div>
           </div>

@@ -1,9 +1,8 @@
-import { Link } from '@tanstack/react-router'
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { authClient } from '@/lib/auth/client'
 import { client } from '@/lib/api/client'
 import { Button } from '@/components/ui/button'
-import { RefreshCw, ServerCog } from 'lucide-react'
+import { BarChart, RefreshCw, ServerCog } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { useState } from 'react'
@@ -27,6 +26,8 @@ import {
   ACTIVE_COMMAND_WINDOW_MS,
   EVENT_VALIDITY_MS,
 } from '@desk-manager/shared'
+import { useRouter } from '@tanstack/react-router'
+import { Modals } from '@/lib/hooks/useModals'
 
 export function DesksSection() {
   const { data: session } = authClient.useSession()
@@ -42,6 +43,9 @@ export function DesksSection() {
   const isAdmin = role === 'admin'
   const isCleaner = role === 'cleaner'
   const isEmployee = !isAdmin && !isCleaner
+
+  const { setOpen: setSettingsDialogOpen } = Modals.useSettingsDialog()
+  const router = useRouter()
 
   const updateCommandDraft = (deskId: string, value: string) => {
     setCommandDrafts((prev) => ({
@@ -288,7 +292,7 @@ export function DesksSection() {
         if (!response.ok) {
           throw new Error((result as { message?: string }).message ?? 'Failed to load presets')
         }
-        return result as { presets: DeskPreset[] }
+        return result as unknown as { presets: DeskPreset[] }
       },
       enabled: (isAdmin || isEmployee) && !!organizationId,
     })),
@@ -311,9 +315,7 @@ export function DesksSection() {
       const response = await client.api.desks[':deskId'].presets.$post({
         param: { deskId: params.deskId },
         json: {
-          name: params.name,
           heightMm: params.heightMm,
-          isDefault: params.isDefault,
         },
       })
       const result = await response.json()
@@ -394,7 +396,7 @@ export function DesksSection() {
         if (!response.ok) {
           throw new Error((result as { message?: string }).message ?? 'Failed to load schedules')
         }
-        return result as { schedules: DeskPresetSchedule[] }
+        return result as unknown as { schedules: DeskPresetSchedule[] }
       },
       enabled: (isAdmin || isEmployee) && !!organizationId,
     })),
@@ -458,8 +460,16 @@ export function DesksSection() {
                 Reset desks
               </Button>
             )}
-            <Button asChild size="sm" variant="secondary">
-              <Link to="/analytics">Analytics</Link>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setSettingsDialogOpen(false, 'desks')
+                router.navigate({ to: '/analytics' })
+              }}
+            >
+              <BarChart className="h-4 w-4 mr-2" />
+              Analytics
             </Button>
           </div>
         </div>
@@ -467,12 +477,10 @@ export function DesksSection() {
 
       <div className="relative">
         <div className="py-2 px-6 space-y-6">
-          {isCleaner && (
-            <CleaningControls
-              onBulkMove={(positionMm) => bulkCleaningMutation.mutate({ positionMm })}
-              isPending={bulkCleaningMutation.isPending}
-            />
-          )}
+          <CleaningControls
+            onBulkMove={(positionMm) => bulkCleaningMutation.mutate({ positionMm })}
+            isPending={bulkCleaningMutation.isPending}
+          />
 
           <WiFi2BleBoxStatus
             status={status}

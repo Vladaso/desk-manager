@@ -1,3 +1,5 @@
+export * from './enums'
+
 export * from './auth/user'
 export * from './auth/session'
 export * from './auth/account'
@@ -8,6 +10,8 @@ export * from './auth/invitation'
 
 export * from './public/desk'
 export * from './public/deskPreset'
+export * from './public/device'
+export * from './public/officeStatsSnapshot'
 
 export * from './schemas'
 export * from './public/desk'

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useMemo, useCallback } from 'react'
 import { Card, CardContent } from '../ui/card'
 import { useDesks } from '@/providers/desks-provider'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -11,6 +11,8 @@ import { Input } from '../ui/input'
 import { Avatar, AvatarFallback } from '../ui/avatar'
 import { AssignmentDialog } from '../dialogs/settings/desks/assignment-dialog'
 import { toast } from 'sonner'
+import { debounce } from 'lodash'
+import { MIN_HEIGHT_DEFAULT, MAX_HEIGHT_DEFAULT } from '@desk-manager/shared'
 import type { DeskTwinResponse, OrganizationMember } from '@desk-manager/shared'
 
 export default function DeskDetails() {
@@ -99,6 +101,48 @@ export default function DeskDetails() {
     },
   })
 
+  const { mutate: moveDesk } = useMutation({
+    mutationFn: async (params: { deskId: string; positionMm: number }) => {
+      const response = await client.api.desks[':deskId'].move.$post({
+        param: { deskId: params.deskId },
+        json: { positionMm: params.positionMm },
+      })
+      const result = await response.json()
+      if (!response.ok) {
+        throw new Error((result as { message?: string }).message ?? 'Failed to move desk')
+      }
+      return result
+    },
+    onSuccess: () => {
+      if (selectedDeskId) {
+        queryClient.invalidateQueries({ queryKey: ['desks', selectedDeskId] })
+      }
+    },
+  })
+
+  const minHeight = selectedDesk?.metadata?.minHeightMm ?? MIN_HEIGHT_DEFAULT
+  const maxHeight = selectedDesk?.metadata?.maxHeightMm ?? MAX_HEIGHT_DEFAULT
+
+  const clampPosition = useCallback(
+    (value: number) => Math.max(minHeight, Math.min(maxHeight, value)),
+    [minHeight, maxHeight]
+  )
+
+  const debouncedMoveDesk = useMemo(
+    () =>
+      debounce((deskId: string, position: number) => {
+        const clampedPosition = clampPosition(position)
+        moveDesk({ deskId, positionMm: clampedPosition })
+      }, 500),
+    [moveDesk, clampPosition]
+  )
+
+  useEffect(() => {
+    return () => {
+      debouncedMoveDesk.cancel()
+    }
+  }, [debouncedMoveDesk])
+
   const getStatusColor = (status: string) => {
     switch (status.toLowerCase()) {
       case 'idle':
@@ -121,14 +165,14 @@ export default function DeskDetails() {
   useEffect(() => {
     const interval = setInterval(() => {
       if (moveDirection === 'up') {
-        setPositionMm((prev) => prev + 1)
+        setPositionMm((prev) => Math.min(maxHeight, prev + 1))
       } else if (moveDirection === 'down') {
-        setPositionMm((prev) => prev - 1)
+        setPositionMm((prev) => Math.max(minHeight, prev - 1))
       }
     }, 100)
 
     return () => clearInterval(interval)
-  }, [moveDirection])
+  }, [moveDirection, minHeight, maxHeight])
 
   if (!selectedDeskId || !selectedDesk || isLoading) {
     return null
@@ -157,9 +201,15 @@ export default function DeskDetails() {
           <div className="space-y-3">
             <div className="flex items-start gap-3 p-3 rounded-lg bg-muted/50 border">
               <Hash className="w-4 h-4 mt-0.5 text-muted-foreground" />
-              <div className="flex-1 min-w-0">
-                <p className="text-xs font-medium text-muted-foreground mb-1">Desk ID</p>
-                <p className="font-mono text-sm break-all">{selectedDesk.deskId}</p>
+              <div className="space-y-2">
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs font-medium text-muted-foreground mb-1">Desk ID</p>
+                  <p className="font-mono text-sm break-all">{selectedDesk.deskId}</p>
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs font-medium text-muted-foreground mb-1">Name</p>
+                  <p className="font-mono text-sm break-all">{selectedDesk.name}</p>
+                </div>
               </div>
             </div>
 
@@ -189,11 +239,23 @@ export default function DeskDetails() {
                   <p className="text-2xl font-semibold tabular-nums">
                     <Input
                       className="w-20"
+                      type="number"
+                      min={minHeight}
+                      max={maxHeight}
                       value={positionMm}
                       onChange={(event) => {
                         const target = Number((event.target as HTMLInputElement).value)
                         if (!Number.isNaN(target)) {
                           setPositionMm(target)
+                          if (selectedDeskId) {
+                            debouncedMoveDesk(selectedDeskId, target)
+                          }
+                        }
+                      }}
+                      onBlur={() => {
+                        const clamped = clampPosition(positionMm)
+                        if (clamped !== positionMm) {
+                          setPositionMm(clamped)
                         }
                       }}
                     />
@@ -205,7 +267,10 @@ export default function DeskDetails() {
                       variant="outline"
                       className="h-8 w-8 p-0"
                       onMouseDown={() => setMoveDirection('up')}
-                      onMouseUp={() => setMoveDirection(null)}
+                      onMouseUp={() => {
+                        setMoveDirection(null)
+                        moveDesk({ deskId: selectedDeskId, positionMm: clampPosition(positionMm) })
+                      }}
                     >
                       <ChevronUp className="h-4 w-4" />
                     </Button>
@@ -214,7 +279,10 @@ export default function DeskDetails() {
                       variant="outline"
                       className="h-8 w-8 p-0"
                       onMouseDown={() => setMoveDirection('down')}
-                      onMouseUp={() => setMoveDirection(null)}
+                      onMouseUp={() => {
+                        setMoveDirection(null)
+                        moveDesk({ deskId: selectedDeskId, positionMm: clampPosition(positionMm) })
+                      }}
                     >
                       <ChevronDown className="h-4 w-4" />
                     </Button>

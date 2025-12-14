@@ -190,7 +190,7 @@ export function OrganizationSection({
                   </div>
                 </div>
                 <Button
-                  size="sm"
+                  size="icon"
                   variant="outline"
                   onClick={onManualSync}
                   disabled={isSyncing || !isConfigured}
