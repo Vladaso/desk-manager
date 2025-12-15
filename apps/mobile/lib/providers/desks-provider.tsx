@@ -33,7 +33,7 @@ export default function DesksProvider({ children }: { children: React.ReactNode 
     queryFn: async () => {
       const response = await client.api.me.desks.$get()
       const result = await response.json()
-      return result.desks
+      return result.desks ?? []
     },
     enabled: !!user?.id,
   })
@@ -65,7 +65,7 @@ export default function DesksProvider({ children }: { children: React.ReactNode 
     )
   }
 
-  if (!desks || (desks.length === 0 && pathname !== '/no-desk')) {
+  if (user.organization?.id && (!desks || (desks.length === 0 && pathname !== '/no-desk'))) {
     return <Redirect href="/no-desk" />
   }
 
