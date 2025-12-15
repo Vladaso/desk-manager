@@ -37,7 +37,7 @@ export const Route = createRootRouteWithContext<{
       })
     }
 
-    const nonAdminRoutes = ['/non-admin']
+    const nonAdminRoutes = ['/non-admin', '/onboarding']
     if (session.data.user.role !== 'admin' && !nonAdminRoutes.includes(location.pathname)) {
       throw redirect({
         to: '/non-admin',
