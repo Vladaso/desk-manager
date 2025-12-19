@@ -6,7 +6,6 @@ import {
   Host as SwiftUIHost,
 } from '@expo/ui/swift-ui'
 import {
-  ArrowRightToLine,
   BrushCleaning,
   ChevronDown,
   ChevronUp,
@@ -526,58 +525,18 @@ export default function Index() {
         ) : (
           <View
             paddingHorizontal={'$3.5'}
-            flexDirection={'row'}
+            flexDirection={'column'}
             alignItems={'center'}
             justifyContent={'center'}
+            gap={'$2'}
+            marginTop={'$6'}
           >
-            <Text color={'$gray11'} marginTop={'$4'}>
-              No presets found{' '}
+            <Text>No presets found</Text>
+            <Text textAlign={'center'} color={'$gray11'}>
+              Reuse your optimal desk heights and easily switch between them.
             </Text>
           </View>
         )}
-
-        <View
-          flexDirection={'row'}
-          alignItems={'center'}
-          gap={'$2'}
-          marginTop={'$4'}
-          paddingHorizontal={'$3.5'}
-        >
-          <CircleAlert strokeWidth={1.5} size={24} color={'$default-green'} />
-          <Text fontSize={18} fontWeight={'600'} color={'$default-green'}>
-            Upcoming change
-          </Text>
-        </View>
-
-        <View paddingHorizontal={'$3.5'}>
-          <View backgroundColor="white" padding={'$3.5'} borderRadius={'$4'} marginTop={'$4'}>
-            <Text fontSize={18} fontWeight={'600'}>
-              Stand up
-            </Text>
-            <Text fontSize={14} marginTop={'$1.5'}>
-              Your desk will be raised to <Text fontWeight="bold">90 cm</Text> in{' '}
-              <Text fontWeight="bold">23 minutes</Text>.
-            </Text>
-
-            <View marginTop={'$6'} flexDirection={'row'} justifyContent={'space-between'}>
-              <TouchableOpacity activeOpacity={0.7}>
-                <Text fontSize={16} fontWeight={'bold'}>
-                  Skip
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                activeOpacity={0.7}
-                style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
-              >
-                <Text fontSize={16} fontWeight={'bold'} color={'$default-green'}>
-                  Fast forward
-                </Text>
-                <ArrowRightToLine strokeWidth={1.5} size={20} color={'$default-green'} />
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
       </ScrollView>
     </View>
   )

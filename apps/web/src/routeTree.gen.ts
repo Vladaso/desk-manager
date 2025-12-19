@@ -74,10 +74,23 @@ export interface FileRoutesById {
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/analytics' | '/login' | '/non-admin' | '/onboarding' | '/signup'
+  fullPaths:
+    | '/'
+    | '/analytics'
+    | '/login'
+    | '/non-admin'
+    | '/onboarding'
+    | '/signup'
   fileRoutesByTo: FileRoutesByTo
   to: '/' | '/analytics' | '/login' | '/non-admin' | '/onboarding' | '/signup'
-  id: '__root__' | '/' | '/analytics' | '/login' | '/non-admin' | '/onboarding' | '/signup'
+  id:
+    | '__root__'
+    | '/'
+    | '/analytics'
+    | '/login'
+    | '/non-admin'
+    | '/onboarding'
+    | '/signup'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {

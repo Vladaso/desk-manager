@@ -1,7 +1,7 @@
 import Navbar from '@/components/common/navbar'
 import { View } from 'tamagui'
 import SettingsTile from '../../../components/common/settings-tile'
-import { LogOut, MessageCircleQuestion, UserCircle } from '@tamagui/lucide-icons'
+import { LogOut, UserCircle } from '@tamagui/lucide-icons'
 import { useAuth } from '@/lib/providers/auth-provider'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { router } from 'expo-router'
@@ -37,7 +37,6 @@ export default function Settings() {
         />
 
         <View gap={'$2.5'}>
-          <SettingsTile title="Support" icon={<MessageCircleQuestion />} onPress={() => {}} />
           <SettingsTile
             title="Log out"
             icon={<LogOut />}

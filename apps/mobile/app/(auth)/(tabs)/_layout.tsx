@@ -1,4 +1,4 @@
-import { BarChart, Clock9, House, Settings } from '@tamagui/lucide-icons'
+import { BarChart, House, Settings } from '@tamagui/lucide-icons'
 import { Tabs } from 'expo-router'
 
 export default function TabLayout() {
@@ -21,14 +21,6 @@ export default function TabLayout() {
         options={{
           title: 'Home',
           tabBarIcon: ({ color }) => <House size={24} color={color} />,
-        }}
-      />
-
-      <Tabs.Screen
-        name="routine"
-        options={{
-          title: 'Routine',
-          tabBarIcon: ({ color }) => <Clock9 size={24} color={color} />,
         }}
       />
 
