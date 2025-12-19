@@ -1,7 +1,7 @@
 import { db } from '@/db/db'
 import type { Device } from '@/db/schema'
 import { officeStatsSnapshot as officeStatsSnapshotTable, device as deviceTable } from '@/db/schema'
-import { getActiveOrganization } from '@/lib/auth/organization'
+import { organization as organizationTable } from '@/db/schema'
 import { and, eq } from 'drizzle-orm'
 
 interface Params {
@@ -14,7 +14,9 @@ interface Params {
 export const handleOfficeEnvMonitor = async (params: Params) => {
   const { device, temperature, humidity, lightLevel } = params
 
-  const organization = await getActiveOrganization(device.organizationId)
+  const organization = await db.query.organization.findFirst({
+    where: eq(organizationTable.id, device.organizationId),
+  })
   if (!organization) {
     return false
   }

@@ -216,7 +216,12 @@ export function OrganizationSection({
                     <FormItem>
                       <FormLabel className="text-sm">WiFi2BLE Box URL</FormLabel>
                       <FormControl>
-                        <Input type="url" placeholder="https://wifi2ble.example.com" {...field} />
+                        <Input
+                          type="url"
+                          placeholder="https://wifi2ble.example.com"
+                          data-testid="wifi2ble-box-url-input"
+                          {...field}
+                        />
                       </FormControl>
                       <FormMessage />
                     </FormItem>

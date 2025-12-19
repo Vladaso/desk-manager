@@ -119,6 +119,7 @@ export function DevicesSection({ canManageMembers }: DevicesSectionProps) {
                         <Input
                           type="text"
                           placeholder="e.g., Office monitor"
+                          data-testid="device-name-input"
                           {...field}
                           value={field.value}
                           onChange={field.onChange}
@@ -140,6 +141,7 @@ export function DevicesSection({ canManageMembers }: DevicesSectionProps) {
                           placeholder="TYPE-2345-2345-2345"
                           maxLength={19}
                           className="font-mono text-base tracking-wide"
+                          data-testid="device-serial-number-input"
                           {...field}
                           value={field.value}
                           onChange={(e) => {
@@ -152,7 +154,11 @@ export function DevicesSection({ canManageMembers }: DevicesSectionProps) {
                     </FormItem>
                   )}
                 />
-                <Button type="submit" className="w-full sm:w-auto">
+                <Button
+                  type="submit"
+                  className="w-full sm:w-auto"
+                  data-testid="register-device-button"
+                >
                   <Microchip className="mr-2 h-4 w-4" />
                   Register Device
                 </Button>

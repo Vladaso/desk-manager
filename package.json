@@ -12,24 +12,25 @@
     "build:ios": "cd apps/mobile && npx expo run:ios",
     "build:android": "cd apps/mobile && npx expo run:android",
     "build:backend": "cd apps/backend && pnpm run build",
+    "build:hardware": "pnpm run build:hardware:controller && pnpm run build:hardware:monitor",
+    "build:hardware:controller": "cd hardware/central-desk-controller && mkdir -p build && cd build && cmake .. && make",
+    "build:hardware:monitor": "cd hardware/office-env-monitor && mkdir -p build && cd build && cmake .. && make",
+    "test:web": "cd apps/web && pnpm exec playwright test --ui && pnpm exec playwright show-report",
     "infra:up": "cd infra/docker && docker compose up -d",
     "infra:down": "cd infra/docker && docker compose down",
     "db:push": "cd apps/backend && npx drizzle-kit push",
     "db:studio": "cd apps/backend && npx drizzle-kit studio",
+    "db:reset": "cd apps/backend && npx tsx reset.ts && cd ../.. && pnpm db:push",
     "format": "npx @biomejs/biome format --write",
     "prepare": "npx husky && cd apps/mobile && pnpm run build:plugins"
   },
   "devDependencies": {
     "@biomejs/biome": "2.2.5",
-    "@types/react": "~19.1.10",
     "husky": "^9.1.7",
     "typescript": "~5.9.2"
   },
   "overrides": {
     "react": "19.1.0",
     "react-dom": "19.1.0"
-  },
-  "dependencies": {
-    "expo": "^54.0.22"
   }
 }

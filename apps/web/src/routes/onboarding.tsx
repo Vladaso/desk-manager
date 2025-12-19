@@ -168,7 +168,11 @@ function OnboardingPage() {
                       <FormItem>
                         <FormLabel>Organization Name</FormLabel>
                         <FormControl>
-                          <Input placeholder="e.g., Acme Corporation" {...field} />
+                          <Input
+                            placeholder="e.g., Acme Corporation"
+                            data-testid="organization-name"
+                            {...field}
+                          />
                         </FormControl>
                         <FormMessage />
                         <p className="text-sm text-muted-foreground">
@@ -183,6 +187,7 @@ function OnboardingPage() {
                     className="w-full cursor-pointer"
                     size="lg"
                     disabled={form.formState.isSubmitting}
+                    data-testid="create-organization"
                   >
                     {form.formState.isSubmitting ? 'Creating...' : 'Create Organization'}
                   </Button>

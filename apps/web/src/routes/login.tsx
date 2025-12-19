@@ -127,6 +127,7 @@ function Login() {
                 type="submit"
                 className="w-full"
                 size="lg"
+                data-testid="sign-in"
                 disabled={form.formState.isSubmitting}
               >
                 {form.formState.isSubmitting ? 'Signing in...' : 'Sign in'}

@@ -96,6 +96,7 @@ export function AssignmentDialog({
             <Label htmlFor="assign-user-search">Add user</Label>
             <Input
               id="assign-user-search"
+              data-testid="assign-user-search"
               placeholder="Search by name or email"
               value={searchInput}
               onChange={(event) => setSearchInput(event.target.value)}
@@ -123,6 +124,7 @@ export function AssignmentDialog({
                         userId: member.userId,
                       })
                     }
+                    data-testid="assign-member-button"
                   >
                     Assign
                   </Button>

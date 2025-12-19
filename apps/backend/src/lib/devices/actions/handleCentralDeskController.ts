@@ -4,7 +4,7 @@ import { device as deviceTable } from '@/db/schema'
 import { eq } from 'drizzle-orm'
 import { and } from 'drizzle-orm'
 import { Desks } from '@/lib/desks'
-import { getActiveOrganization } from '@/lib/auth/organization'
+import { organization as organizationTable } from '@/db/schema'
 import { MAX_HEIGHT_DEFAULT } from '@desk-manager/shared'
 
 interface Params {
@@ -14,7 +14,9 @@ interface Params {
 export const handleCentralDeskController = async (params: Params) => {
   const { device } = params
 
-  const organization = await getActiveOrganization(device.organizationId)
+  const organization = await db.query.organization.findFirst({
+    where: eq(organizationTable.id, device.organizationId),
+  })
 
   if (!organization) {
     return false

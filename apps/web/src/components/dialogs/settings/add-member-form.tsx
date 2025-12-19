@@ -61,7 +61,12 @@ export function AddMemberForm({ onSubmit }: AddMemberFormProps) {
                   <FormItem className="flex flex-col">
                     <FormLabel>Email Address</FormLabel>
                     <FormControl>
-                      <Input type="email" placeholder="member@example.com" {...field} />
+                      <Input
+                        type="email"
+                        placeholder="member@example.com"
+                        data-testid="member-email-input"
+                        {...field}
+                      />
                     </FormControl>
                     <FormMessage className="min-h-[20px]" />
                   </FormItem>
@@ -95,7 +100,7 @@ export function AddMemberForm({ onSubmit }: AddMemberFormProps) {
                 )}
               />
             </div>
-            <Button type="submit" className="w-full sm:w-auto">
+            <Button type="submit" className="w-full sm:w-auto" data-testid="add-member-button">
               <UserPlus className="mr-2 h-4 w-4" />
               Add Member
             </Button>

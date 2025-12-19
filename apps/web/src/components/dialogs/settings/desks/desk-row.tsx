@@ -209,13 +209,14 @@ export function DeskRow({
               variant="ghost"
               className="ml-auto"
               onClick={() => onOpenAssignModal(desk.deskId)}
+              data-testid="manage-desk-assignments-button"
             >
               Assign
             </Button>
           </div>
         </td>
       )}
-      <td className="py-3 min-w-[240px]">
+      <td className="py-3">
         <div className="flex flex-col gap-2">
           {(isAdmin || isEmployee) && (
             <div className="rounded border border-dashed border-border p-2 text-xs space-y-1">

@@ -63,7 +63,7 @@ export function UserProfileMenu({ className }: UserProfileMenuProps) {
   return (
     <div className={className}>
       <DropdownMenu>
-        <DropdownMenuTrigger asChild className="cursor-pointer">
+        <DropdownMenuTrigger asChild className="cursor-pointer" data-testid="user-profile-menu">
           <Button
             variant="outline"
             className="h-auto gap-3 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 shadow-lg border-neutral-200 dark:border-neutral-800 px-3 py-2"
@@ -119,22 +119,34 @@ export function UserProfileMenu({ className }: UserProfileMenuProps) {
           {session?.user.organization &&
             (session?.user.role === 'owner' || session?.user.role === 'admin') && (
               <>
-                <DropdownMenuItem onClick={() => setSettingsOpen(true, 'members')}>
+                <DropdownMenuItem
+                  onClick={() => setSettingsOpen(true, 'members')}
+                  data-testid="manage-members"
+                >
                   <Users className="mr-2 h-4 w-4" />
                   Manage Members
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setSettingsOpen(true, 'desks')}>
+                <DropdownMenuItem
+                  onClick={() => setSettingsOpen(true, 'desks')}
+                  data-testid="manage-desks"
+                >
                   <Monitor className="mr-2 h-4 w-4" />
                   Manage Desks
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setSettingsOpen(true, 'devices')}>
+                <DropdownMenuItem
+                  onClick={() => setSettingsOpen(true, 'devices')}
+                  data-testid="manage-devices"
+                >
                   <Microchip className="mr-2 h-4 w-4" />
                   Manage Devices
                 </DropdownMenuItem>
               </>
             )}
 
-          <DropdownMenuItem onClick={() => setSettingsOpen(true, 'settings')}>
+          <DropdownMenuItem
+            onClick={() => setSettingsOpen(true, 'settings')}
+            data-testid="settings"
+          >
             <Settings className="mr-2 h-4 w-4" />
             Settings
           </DropdownMenuItem>
@@ -142,6 +154,7 @@ export function UserProfileMenu({ className }: UserProfileMenuProps) {
           <DropdownMenuItem
             onClick={handleLogout}
             className="text-destructive focus:text-destructive"
+            data-testid="sign-out"
           >
             <LogOut className="mr-2 h-4 w-4 text-destructive" />
             Sign Out

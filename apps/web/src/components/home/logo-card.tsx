@@ -7,7 +7,12 @@ export default function LogoCard() {
         <div className="flex items-center gap-2">
           <div className="flex flex-col items-start text-left">
             <span className="text-sm font-semibold leading-none">Desky</span>
-            <span className="text-xs text-muted-foreground mt-1">Smart Desk Management</span>
+            <span
+              className="text-xs text-muted-foreground mt-1"
+              data-testid="smart-desk-management"
+            >
+              Smart Desk Management
+            </span>
           </div>
         </div>
       </CardContent>

@@ -44,9 +44,10 @@
     "zustand": "^5.0.8"
   },
   "devDependencies": {
+    "@playwright/test": "^1.57.0",
     "@tanstack/router-plugin": "^1.132.51",
     "@types/lodash": "^4.17.21",
-    "@types/node": "^24.6.0",
+    "@types/node": "^24.10.4",
     "@types/react": "^19.1.16",
     "@types/react-dom": "^19.1.9",
     "@vitejs/plugin-react": "^5.0.4",

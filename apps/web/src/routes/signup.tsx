@@ -86,7 +86,13 @@ function Signup() {
                   <FormItem>
                     <FormLabel>Full name</FormLabel>
                     <FormControl>
-                      <Input type="text" placeholder="John Doe" autoComplete="name" {...field} />
+                      <Input
+                        type="text"
+                        placeholder="John Doe"
+                        autoComplete="name"
+                        data-testid="name"
+                        {...field}
+                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -103,6 +109,7 @@ function Signup() {
                         type="email"
                         placeholder="you@example.com"
                         autoComplete="email"
+                        data-testid="email"
                         {...field}
                       />
                     </FormControl>
@@ -121,6 +128,7 @@ function Signup() {
                         type="password"
                         placeholder="Create a strong password"
                         autoComplete="new-password"
+                        data-testid="password"
                         {...field}
                       />
                     </FormControl>
@@ -138,6 +146,7 @@ function Signup() {
                 type="submit"
                 className="w-full"
                 size="lg"
+                data-testid="sign-up"
                 disabled={form.formState.isSubmitting}
               >
                 {form.formState.isSubmitting ? 'Creating account...' : 'Create account'}
