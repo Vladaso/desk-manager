@@ -13,7 +13,7 @@ export const Route = createFileRoute('/')({
 function Index() {
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-gradient-to-br from-neutral-100 via-neutral-50 to-neutral-100 dark:from-neutral-950 dark:via-neutral-900 dark:to-neutral-950">
-      <div className="absolute top-4 left-4 z-10">
+      <div className="absolute top-4 left-4 z-10 lg:block hidden">
         <LogoCard />
       </div>
 
@@ -29,8 +29,14 @@ function Index() {
           <DeskDetails />
         </div>
 
-        <div className="absolute bottom-4 left-4 z-10">
+        <div className="absolute bottom-4 left-4 z-10 lg:block hidden">
           <VersionCard />
+        </div>
+
+        <div className="absolute bottom-2 justify-center w-full z-10 lg:hidden flex">
+          <span className="text-[10px] text-muted-foreground/100">
+            Desky v1.0.0 © 2025 All rights reserved
+          </span>
         </div>
       </DesksProvider>
     </div>
