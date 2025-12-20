@@ -67,7 +67,7 @@ export default function RootLayout() {
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <GestureHandlerRootView>
-          <TamaguiProvider config={config}>
+          <TamaguiProvider config={config} defaultTheme="light">
             <KeyboardProvider>
               <Slot />
               <StatusBar style="auto" />

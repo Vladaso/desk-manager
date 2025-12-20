@@ -2,6 +2,7 @@
   "name": "desk-manager",
   "description": "Desk manager monorepo",
   "private": true,
+  "type": "commonjs",
   "scripts": {
     "dev": "npx concurrently \"pnpm run dev:web\" \"pnpm run dev:mobile\" \"pnpm run dev:backend\"",
     "dev:web": "cd apps/web && pnpm run dev",
@@ -30,7 +31,7 @@
     "typescript": "~5.9.2"
   },
   "overrides": {
-    "react": "19.1.0",
-    "react-dom": "19.1.0"
+    "react": "19.2.1",
+    "react-dom": "19.2.1"
   }
 }

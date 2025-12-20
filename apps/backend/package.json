@@ -2,7 +2,7 @@
   "name": "@desk-manager/backend",
   "version": "1.0.0",
   "description": "Backend for Desk manager",
-  "type": "module",
+  "type": "commonjs",
   "scripts": {
     "dev": "tsx watch src/main.ts",
     "build": "tsc",
@@ -10,12 +10,12 @@
     "generate-api": "orval --input ../../infra/services/wifi2ble-box-simulator/docs/openapi.json --output ./src/api/wifi2ble-box-simulator.ts"
   },
   "dependencies": {
-    "@better-auth/expo": "^1.3.27",
+    "@better-auth/expo": "1.3.27",
     "@desk-manager/shared": "workspace:*",
     "@hono/node-server": "^1.19.5",
     "@hono/zod-validator": "^0.7.4",
     "axios": "^1.12.2",
-    "better-auth": "^1.3.27",
+    "better-auth": "1.3.27",
     "dotenv": "^16.4.7",
     "drizzle-orm": "^0.44.6",
     "hono": "^4.9.10",

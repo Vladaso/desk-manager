@@ -2,6 +2,7 @@
   "name": "@desk-manager/mobile",
   "version": "1.0.0",
   "main": "expo-router/entry",
+  "type": "commonjs",
   "scripts": {
     "start": "expo start --clear",
     "android": "expo run:android",
@@ -10,7 +11,7 @@
     "build:plugins": "cd plugins/withWatchApp && npx tsc --build"
   },
   "dependencies": {
-    "@better-auth/expo": "^1.3.27",
+    "@better-auth/expo": "1.3.27",
     "@desk-manager/shared": "workspace:*",
     "@expo/ui": "0.2.0-beta.9",
     "@hookform/resolvers": "^5.2.2",
@@ -21,7 +22,7 @@
     "@tamagui/shorthands": "^1.135.2",
     "@tamagui/themes": "^1.135.2",
     "@tanstack/react-query": "^5.90.2",
-    "better-auth": "^1.3.27",
+    "better-auth": "1.3.27",
     "date-fns": "^4.1.0",
     "expo": "^54.0.29",
     "expo-application": "~7.0.8",

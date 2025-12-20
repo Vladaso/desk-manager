@@ -1,6 +1,6 @@
 {
   "name": "@desk-manager/shared",
-  "type": "module",
+  "type": "commonjs",
   "version": "1.0.0",
   "description": "Shared TypeScript types for Desk manager",
   "main": "src/index.ts",
