@@ -1,0 +1,25 @@
+appId: com.deskmanager.app
+---
+- launchApp
+
+- tapOn:
+    id: "save-preset-button"
+- assertNotVisible: "No presets found"
+
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - longPressOn:
+          id: "ios-preset-item"
+      - tapOn: "Delete"
+
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          id: "android-preset-delete-menu-button"
+      - tapOn: "Delete"
+
+- assertVisible: "No presets found"

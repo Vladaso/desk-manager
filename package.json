@@ -17,6 +17,7 @@
     "build:hardware:controller": "cd hardware/central-desk-controller && mkdir -p build && cd build && cmake .. && make",
     "build:hardware:monitor": "cd hardware/office-env-monitor && mkdir -p build && cd build && cmake .. && make",
     "test:web": "cd apps/web && pnpm exec playwright test --ui && pnpm exec playwright show-report",
+    "test:mobile": "cd apps/mobile && maestro test tests",
     "infra:up": "cd infra/docker && docker compose up -d",
     "infra:down": "cd infra/docker && docker compose down",
     "db:push": "cd apps/backend && npx drizzle-kit push",

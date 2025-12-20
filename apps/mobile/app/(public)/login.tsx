@@ -167,6 +167,7 @@ export default function Login() {
 
                 <Form.Trigger asChild disabled={isLoading}>
                   <Button
+                    testID="sign-in-button"
                     backgroundColor="$default-green"
                     color="white"
                     size="$5"

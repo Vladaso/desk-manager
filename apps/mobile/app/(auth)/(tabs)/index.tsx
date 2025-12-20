@@ -11,14 +11,12 @@ import {
   ChevronUp,
   CircleAlert,
   GalleryHorizontalEnd,
-  Map as MapIcon,
   MoreVertical,
   Pin,
   Play,
   Radio,
 } from '@tamagui/lucide-icons'
 import { Alert, Dimensions, Platform, TouchableOpacity } from 'react-native'
-import { router } from 'expo-router'
 import { useEffect, useRef, useState } from 'react'
 // import { AppState } from 'react-native'
 // import {
@@ -324,8 +322,8 @@ export default function Index() {
             </View>
           </View>
 
-          <View flexDirection={'row'} alignItems={'center'} gap={'$3'}>
-            {user.role === 'cleaner' && (
+          {user.role === 'cleaner' && (
+            <View flexDirection={'row'} alignItems={'center'} gap={'$3'}>
               <TouchableOpacity activeOpacity={0.7} onPress={async () => await cleanDesk()}>
                 <View
                   backgroundColor={'white'}
@@ -343,26 +341,8 @@ export default function Index() {
                   <BrushCleaning strokeWidth={1.5} size={24} />
                 </View>
               </TouchableOpacity>
-            )}
-
-            <TouchableOpacity activeOpacity={0.7} onPress={() => router.push('/office-map')}>
-              <View
-                backgroundColor={'white'}
-                width={50}
-                height={50}
-                borderRadius={'100%'}
-                alignItems={'center'}
-                justifyContent={'center'}
-                shadowColor={'gray'}
-                shadowOffset={{ width: 0, height: 2 }}
-                shadowOpacity={0.25}
-                shadowRadius={3.84}
-                elevationAndroid={5}
-              >
-                <MapIcon strokeWidth={1.5} size={24} />
-              </View>
-            </TouchableOpacity>
-          </View>
+            </View>
+          )}
         </View>
 
         <Text fontSize={22} fontWeight={'600'} marginTop={'$1'} paddingHorizontal={'$3.5'}>
@@ -377,17 +357,28 @@ export default function Index() {
           alignItems={'center'}
           paddingHorizontal={'$3.5'}
         >
-          <Text fontFamily={'16Segments-Basic'} fontSize={36} color="black" marginVertical={'$4'}>
+          <Text
+            testID="desk-height-text"
+            fontFamily={'16Segments-Basic'}
+            fontSize={36}
+            color="black"
+            marginVertical={'$4'}
+          >
             {height / 10} cm
           </Text>
 
-          <TouchableOpacity activeOpacity={0.7} onPress={async () => await createPreset()}>
+          <TouchableOpacity
+            testID="save-preset-button"
+            activeOpacity={0.7}
+            onPress={async () => await createPreset()}
+          >
             <Pin strokeWidth={1.5} size={24} />
           </TouchableOpacity>
         </View>
 
         <View flexDirection={'row'} gap={'$2'} marginTop={'$1'} paddingHorizontal={'$3.5'}>
           <TouchableOpacity
+            testID="up-button"
             activeOpacity={0.7}
             onPressIn={handleUpPress}
             onLongPress={handleUpLongPress}
@@ -405,6 +396,7 @@ export default function Index() {
           </TouchableOpacity>
 
           <TouchableOpacity
+            testID="down-button"
             activeOpacity={0.7}
             onPressIn={handleDownPress}
             onLongPress={handleDownLongPress}
@@ -466,6 +458,7 @@ export default function Index() {
                     >
                       <Play strokeWidth={1.5} size={24} />
                       <TouchableOpacity
+                        testID="android-preset-delete-menu-button"
                         activeOpacity={0.7}
                         onPress={() => handleAndroidMoreMenu(preset)}
                       >
@@ -478,10 +471,11 @@ export default function Index() {
                   </View>
                 </TouchableOpacity>
               ) : (
-                <SwiftUIHost key={preset.id}>
+                <SwiftUIHost testID="ios-preset-item" key={preset.id}>
                   <SwiftUIContextMenu activationMethod="longPress">
                     <SwiftUIContextMenu.Items>
                       <SwiftUIButton
+                        testID="ios-delete-preset-button"
                         systemImage="trash"
                         color="red"
                         onPress={async () => await deletePreset(preset.id)}
