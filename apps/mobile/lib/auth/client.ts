@@ -5,6 +5,7 @@ import Constants from 'expo-constants'
 import * as SecureStore from 'expo-secure-store'
 import { Roles, type AuthServerType } from '@desk-manager/shared'
 import { Env } from '../env'
+import { sendToWatch } from '@/modules/watch-module'
 
 export const authClient = createAuthClient({
   baseURL: Env.backendUrl,
@@ -12,7 +13,32 @@ export const authClient = createAuthClient({
     expoClient({
       scheme: Constants.expoConfig?.scheme as string,
       storagePrefix: 'desk-manager',
-      storage: SecureStore,
+      storage: {
+        setItem(key, value) {
+          SecureStore.setItem(key, value)
+
+          if (key === 'desk-manager_cookie') {
+            const sessionToken = JSON.parse(value)?.['better-auth.session_token']?.value
+            sendToWatch({
+              authState: (!!sessionToken).toString(),
+              sessionToken: sessionToken ?? '',
+            })
+          }
+        },
+        getItem(key) {
+          const value = SecureStore.getItem(key)
+
+          if (key === 'desk-manager_cookie') {
+            const sessionToken = JSON.parse(value ?? '{}')?.['better-auth.session_token']?.value
+            sendToWatch({
+              authState: (!!sessionToken).toString(),
+              sessionToken: sessionToken ?? '',
+            })
+          }
+
+          return value
+        },
+      },
     }),
     organizationClient({
       ac: Roles.ac,

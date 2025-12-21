@@ -37,11 +37,8 @@ export function addXCConfigurationList(
     ENABLE_PREVIEWS: 'YES',
     ENABLE_USER_SCRIPT_SANDBOXING: 'YES',
     GCC_C_LANGUAGE_STANDARD: 'gnu17',
-    GENERATE_INFOPLIST_FILE: 'YES',
-    INFOPLIST_KEY_CFBundleDisplayName: 'DeskManager',
-    INFOPLIST_KEY_UISupportedInterfaceOrientations:
-      '"UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown"',
-    INFOPLIST_KEY_WKCompanionAppBundleIdentifier: 'com.deskmanager.app',
+    GENERATE_INFOPLIST_FILE: 'NO',
+    INFOPLIST_FILE: '"../watch/DeskManagerWatchApp/Info.plist"',
     LD_RUNPATH_SEARCH_PATHS: '("$(inherited)","@executable_path/Frameworks")',
     LOCALIZATION_PREFERS_STRING_CATALOGS: 'YES',
     MARKETING_VERSION: 1.0,

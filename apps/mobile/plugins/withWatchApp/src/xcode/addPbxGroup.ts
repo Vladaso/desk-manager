@@ -8,7 +8,19 @@ export function addPbxGroup(
   const watchAppPath = `"../watch/${targetName}"`
 
   const { uuid: pbxGroupUuid } = xcodeProject.addPbxGroup(
-    ['ContentView.swift', 'DeskManagerWatchApp.swift', 'ViewModel.swift', 'Assets.xcassets'],
+    [
+      'ContentView.swift',
+      'Desk.swift',
+      'DeskManagerWatchApp.swift',
+      'DeskSelector.swift',
+      'LongPressButton.swift',
+      'ViewModel.swift',
+      'WatchData.swift',
+      'Info.plist',
+      'LoggedOutView.swift',
+      'Constants.swift',
+      'Assets.xcassets',
+    ],
     `"${targetName}"`,
     watchAppPath,
     '"<group>"' // Source tree relative to group

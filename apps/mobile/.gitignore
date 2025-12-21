@@ -40,3 +40,6 @@ yarn-error.*
 /android
 /ios
 /modules/watch-module/android/build
+
+# watchOS app Info.plist
+watch/DeskManagerWatchApp/Info.plist

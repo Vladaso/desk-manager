@@ -21,7 +21,17 @@ export function addBuildPhases(
   const buildPath = `"$(CONTENTS_FOLDER_PATH)/Watch"`
   const folderType = 'watch2_app'
 
-  const buildPhaseFiles = ['ContentView.swift', 'DeskManagerWatchApp.swift', 'ViewModel.swift']
+  const buildPhaseFiles = [
+    'ContentView.swift',
+    'Desk.swift',
+    'DeskManagerWatchApp.swift',
+    'DeskSelector.swift',
+    'LongPressButton.swift',
+    'ViewModel.swift',
+    'WatchData.swift',
+    'LoggedOutView.swift',
+    'Constants.swift',
+  ]
 
   // Sources build phase
   xcodeProject.addBuildPhase(

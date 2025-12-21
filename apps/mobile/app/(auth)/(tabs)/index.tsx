@@ -18,14 +18,6 @@ import {
 } from '@tamagui/lucide-icons'
 import { Alert, Dimensions, Platform, TouchableOpacity } from 'react-native'
 import { useEffect, useRef, useState } from 'react'
-// import { AppState } from 'react-native'
-// import {
-//   startListening,
-//   addChangeListener,
-//   removeListener,
-//   disableListening,
-//   sendToWatch,
-// } from '@/modules/watch-module'
 import DeskSelector from '@/components/desks/desk-selector'
 import { useDesks } from '@/lib/providers/desks-provider'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -67,18 +59,9 @@ export default function Index() {
     }
   }, [desk])
 
-  // const sendHeightToWatch = async (finalHeight: number) => {
-  //   try {
-  //     await sendToWatch({ height: finalHeight })
-  //   } catch (error) {
-  //     console.error('Error sending height to watch:', error)
-  //   }
-  // }
-
   const handlePresetSelect = (preset: DeskPreset) => {
     setHeight(preset.heightMm)
     moveDesk(preset.heightMm)
-    // sendHeightToWatch(preset.heightMm)
   }
 
   const handleAndroidMoreMenu = (preset: DeskPreset) => {
@@ -88,51 +71,15 @@ export default function Index() {
     ])
   }
 
-  // const appState = useRef(AppState.currentState)
-  // useEffect(() => {
-  //   startListening()
-
-  //   addChangeListener((val) => {
-  //     setHeight(val.height)
-  //   })
-
-  //   return () => {
-  //     removeListener()
-  //   }
-  // }, [])
-
-  // useEffect(() => {
-  //   const subscription = AppState.addEventListener('change', (nextAppState) => {
-  //     if (nextAppState === 'inactive') {
-  //       disableListening()
-  //       removeListener()
-  //     }
-
-  //     if (appState.current.match(/inactive|background/) && nextAppState === 'active') {
-  //       startListening()
-
-  //       addChangeListener((val) => {
-  //         setHeight(val.height)
-  //       })
-  //     }
-
-  //     appState.current = nextAppState
-  //   })
-
-  //   return () => {
-  //     subscription.remove()
-  //   }
-  // }, [])
-
   useEffect(() => {
     if (!heightUpdateMode) return
 
     const interval = setInterval(() => {
       if (heightUpdateMode === 'up') {
-        setHeight((prev) => prev + 1)
+        setHeight((prev) => prev + 10)
       } else if (heightUpdateMode === 'down') {
         setHeight((prev) => {
-          const newHeight = prev - 1
+          const newHeight = prev - 10
           if (newHeight < 0) return prev
           return newHeight
         })
@@ -144,9 +91,8 @@ export default function Index() {
 
   const handleUpPress = () => {
     if (!isLongPressActive.current) {
-      const newHeight = height + 1
+      const newHeight = height + 10
       setHeight(newHeight)
-      // sendHeightToWatch(newHeight)
     }
   }
 
@@ -159,7 +105,6 @@ export default function Index() {
     if (isLongPressActive.current) {
       setHeightUpdateMode(null)
       moveDesk(height)
-      // sendHeightToWatch(height)
       setTimeout(() => {
         isLongPressActive.current = false
       }, 100)
@@ -169,9 +114,8 @@ export default function Index() {
   const handleDownPress = () => {
     if (!isLongPressActive.current) {
       if (height <= 0) return
-      const newHeight = height - 1
+      const newHeight = height - 10
       setHeight(newHeight)
-      // sendHeightToWatch(newHeight)
     }
   }
 
@@ -184,7 +128,6 @@ export default function Index() {
     if (isLongPressActive.current) {
       setHeightUpdateMode(null)
       moveDesk(height)
-      // sendHeightToWatch(height)
       setTimeout(() => {
         isLongPressActive.current = false
       }, 100)

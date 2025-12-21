@@ -9,9 +9,16 @@ import SwiftUI
 
 @main
 struct DeskManager_Watch_AppApp: App {
-    var body: some Scene {
-        WindowGroup {
-            ContentView()
-        }
+  @StateObject private var viewModel = ViewModel()
+  
+  var body: some Scene {
+    WindowGroup {
+      if viewModel.isLoggedIn {
+        ContentView()
+      } else {
+        LoggedOutView()
+      }
     }
+    .environmentObject(viewModel)
+  }
 }
