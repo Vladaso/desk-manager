@@ -10,7 +10,7 @@ import type { addMemberToOrganizationSchema } from '@desk-manager/shared'
 import { authClient } from '@/lib/auth/client'
 import { client } from '@/lib/api/client'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Building2, Users, Settings, Microchip, Monitor } from 'lucide-react'
+import { Building2, Users, Settings, Microchip, Monitor, BarChart } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Modals } from '@/lib/hooks/useModals'
 import { toast } from 'sonner'
@@ -20,8 +20,15 @@ import { OrganizationSection } from './organization-section'
 import { ProfileSection } from './profile-section'
 import { DevicesSection } from './devices-section'
 import { DesksSection } from './desks-section'
+import { AnalyticsSection } from './analytics-section'
 
-export type SettingsDialogSection = 'members' | 'organization' | 'desks' | 'settings' | 'devices'
+export type SettingsDialogSection =
+  | 'members'
+  | 'organization'
+  | 'desks'
+  | 'settings'
+  | 'devices'
+  | 'analytics'
 
 type DeskStatusResponse = {
   configured: boolean
@@ -207,6 +214,12 @@ export default function SettingsDialog() {
           visible: !!session?.user.organization,
         },
         {
+          id: 'analytics',
+          label: 'Analytics',
+          icon: BarChart,
+          visible: !!session?.user.organization,
+        },
+        {
           id: 'desks',
           label: 'Desks',
           icon: Monitor,
@@ -318,6 +331,8 @@ export default function SettingsDialog() {
               )}
 
               {startingSection === 'settings' && <ProfileSection user={session?.user} />}
+
+              {startingSection === 'analytics' && <AnalyticsSection />}
 
               {startingSection === 'desks' && <DesksSection />}
 

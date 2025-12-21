@@ -269,7 +269,6 @@ export function DeskRow({
               {presets.map((preset) => (
                 <Button
                   key={preset.id}
-                  size="icon-sm"
                   variant="outline"
                   onClick={() =>
                     onMoveDesk({

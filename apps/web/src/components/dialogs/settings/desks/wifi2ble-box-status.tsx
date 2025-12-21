@@ -1,6 +1,6 @@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import type { DeskStatusResponse } from './types'
+import type { DeskStatusResponse } from '@desk-manager/shared'
 
 type WiFi2BleBoxStatusProps = {
   status?: DeskStatusResponse

@@ -12,7 +12,16 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Building2, LogOut, Settings, Users, Plus, Monitor, Microchip } from 'lucide-react'
+import {
+  Building2,
+  LogOut,
+  Settings,
+  Users,
+  Plus,
+  Monitor,
+  Microchip,
+  BarChart,
+} from 'lucide-react'
 import { Modals } from '@/lib/hooks/useModals'
 
 interface UserProfileMenuProps {
@@ -125,6 +134,13 @@ export function UserProfileMenu({ className }: UserProfileMenuProps) {
                 >
                   <Users className="mr-2 h-4 w-4" />
                   Manage Members
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() => setSettingsOpen(true, 'analytics')}
+                  data-testid="manage-analytics"
+                >
+                  <BarChart className="mr-2 h-4 w-4" />
+                  Analytics
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   onClick={() => setSettingsOpen(true, 'desks')}

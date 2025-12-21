@@ -10,6 +10,7 @@ import { desksRouter } from './routers/desks'
 import { meRouter } from './routers/me'
 import { deviceGatewayRouter } from './routers/deviceGateway'
 import { devicesRouter } from './routers/devices'
+import { analyticsRouter } from './routers/analytics'
 
 const app = new Hono<ExtendedContext>()
   .use(logger())
@@ -36,6 +37,7 @@ const app = new Hono<ExtendedContext>()
   .route('/desks', desksRouter)
   .route('/me', meRouter)
   .route('/devices', devicesRouter)
+  .route('/analytics', analyticsRouter)
 
 export type BackendRouterType = typeof app
 

@@ -6,7 +6,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
-import type { DeskSeriesPoint } from './types'
+import type { DeskSeriesPoint } from '@desk-manager/shared'
 
 type PlaybackDialogProps = {
   isOpen: boolean

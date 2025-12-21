@@ -2,7 +2,7 @@ import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/rea
 import { authClient } from '@/lib/auth/client'
 import { client } from '@/lib/api/client'
 import { Button } from '@/components/ui/button'
-import { BarChart, RefreshCw, ServerCog } from 'lucide-react'
+import { RefreshCw, ServerCog } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { useState } from 'react'
@@ -26,8 +26,6 @@ import {
   ACTIVE_COMMAND_WINDOW_MS,
   EVENT_VALIDITY_MS,
 } from '@desk-manager/shared'
-import { useRouter } from '@tanstack/react-router'
-import { Modals } from '@/lib/hooks/useModals'
 
 export function DesksSection() {
   const { data: session } = authClient.useSession()
@@ -43,9 +41,6 @@ export function DesksSection() {
   const isAdmin = role === 'admin'
   const isCleaner = role === 'cleaner'
   const isEmployee = !isAdmin && !isCleaner
-
-  const { setOpen: setSettingsDialogOpen } = Modals.useSettingsDialog()
-  const router = useRouter()
 
   const updateCommandDraft = (deskId: string, value: string) => {
     setCommandDrafts((prev) => ({
@@ -460,17 +455,6 @@ export function DesksSection() {
                 Reset desks
               </Button>
             )}
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                setSettingsDialogOpen(false, 'desks')
-                router.navigate({ to: '/analytics' })
-              }}
-            >
-              <BarChart className="h-4 w-4 mr-2" />
-              Analytics
-            </Button>
           </div>
         </div>
       </div>

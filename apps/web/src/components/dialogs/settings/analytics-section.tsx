@@ -1,9 +1,7 @@
-import { createFileRoute, Link } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { UserProfileMenu } from '@/components/home/user-profile-menu'
 import { cn } from '@/lib/utils'
 import * as React from 'react'
 import { client } from '@/lib/api/client'
@@ -43,10 +41,6 @@ type SitStandOrgResponse = {
 
 type HealthLevel = 'healthy' | 'warning' | 'critical'
 
-export const Route = createFileRoute('/analytics')({
-  component: AnalyticsPage,
-})
-
 function classifyHealth(row: DeskSummary): HealthLevel {
   const failures = row.commandsFailed
   const collisionCount = row.collisions24h
@@ -74,14 +68,14 @@ function formatMinutesHM(totalMinutes: number) {
   return `${h}h${m}min`
 }
 
-function AnalyticsPage() {
+export function AnalyticsSection() {
   const [hours, setHours] = useState<number>(24)
   const [healthFilter, setHealthFilter] = useState<HealthLevel | 'all'>('all')
 
   const analyticsQuery = useQuery<AnalyticsResponse>({
     queryKey: ['analytics-desks', hours],
     queryFn: async () => {
-      const response = await client.api.desks.analytics['desks-summary'].$get({
+      const response = await client.api.analytics['desks-summary'].$get({
         query: { hours: hours.toString() },
       })
       const result = await response.json()
@@ -95,7 +89,7 @@ function AnalyticsPage() {
   const envQuery = useQuery<EnvironmentAnalyticsResponse>({
     queryKey: ['analytics-env', hours],
     queryFn: async () => {
-      const response = await client.api.desks.analytics.environment.$get({
+      const response = await client.api.analytics.environment.$get({
         query: { hours: hours.toString() },
       })
       const result = await response.json()
@@ -111,7 +105,7 @@ function AnalyticsPage() {
   const sitStandOrgQuery = useQuery<SitStandOrgResponse>({
     queryKey: ['analytics-sit-stand', hours],
     queryFn: async () => {
-      const response = await client.api.desks.analytics['sit-stand'].$get({
+      const response = await client.api.analytics['sit-stand'].$get({
         query: { hours: hours.toString() },
       })
       const result = await response.json()
@@ -196,10 +190,6 @@ function AnalyticsPage() {
 
   return (
     <div className="relative min-h-screen bg-muted/30">
-      <div className="absolute top-4 right-4 z-10">
-        <UserProfileMenu />
-      </div>
-
       <div className="max-w-6xl mx-auto py-10 px-6 space-y-6 lg:pt-10 pt-20">
         <div className="flex items-center justify-between gap-4">
           <div>
@@ -212,11 +202,6 @@ function AnalyticsPage() {
                 {scopedCount} desks tracked, {scopedCritical} critical, {scopedWarning} warning.
               </p>
             )}
-          </div>
-          <div className="flex items-center gap-3 text-sm">
-            <Link to="/" className="text-primary hover:underline">
-              ← Back to Home
-            </Link>
           </div>
         </div>
 
