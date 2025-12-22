@@ -58,7 +58,8 @@ export class DeskPoller {
       await this.options.onCycleComplete?.({ success: true, desks })
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error'
-      this.options.logger?.error?.(`[DeskPoller] tick failed: ${message}`)
+      const cause = error instanceof Error && error.cause ? ` (cause: ${String(error.cause)})` : ''
+      this.options.logger?.error?.(`[DeskPoller] tick failed: ${message}${cause}`)
       await this.options.onCycleComplete?.({ success: false, error })
     } finally {
       this.scheduleNext(this.options.intervalMs ?? 5000)

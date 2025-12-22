@@ -1,5 +1,5 @@
 import type { DeskCommandSource, DeskDesiredState, DeskTwin } from './types'
-import type { WiFi2BleClient } from '../api/wifi2ble-client'
+import { WiFi2BleRequestError, type WiFi2BleClient } from '../api/wifi2ble-client'
 import { DeskTwinStore } from './twin-store'
 
 type MoveCommandParams = {
@@ -29,7 +29,63 @@ const HOLD_WINDOW_MS_BY_SOURCE: Record<DeskCommandSource, number> = {
   system: 30_000,
 }
 
+const mapGatewayError = (error: unknown) => {
+  if (error instanceof WiFi2BleRequestError) {
+    if (error.status === 404) {
+      return {
+        errorCode: 'desk_unreachable',
+        errorMessage: 'Desk not reachable via WiFi2BLE gateway',
+      }
+    }
+    if (error.status === 401 || error.status === 403) {
+      return {
+        errorCode: 'gateway_unauthorized',
+        errorMessage: 'WiFi2BLE gateway authorization failed',
+      }
+    }
+    if (error.status >= 500) {
+      return {
+        errorCode: 'gateway_error',
+        errorMessage: 'WiFi2BLE gateway returned an error',
+      }
+    }
+    return {
+      errorCode: 'gateway_bad_request',
+      errorMessage: 'WiFi2BLE gateway rejected the request',
+    }
+  }
+
+  if (error instanceof Error) {
+    return {
+      errorCode: 'gateway_unreachable',
+      errorMessage: error.message,
+    }
+  }
+
+  return {
+    errorCode: 'gateway_unreachable',
+    errorMessage: 'WiFi2BLE gateway request failed',
+  }
+}
 export class DeskService {
+  private lastKnownDeskIds: string[] = []
+  private lastDeskListAt = 0
+
+  private async listDeskIdsWithRetry(retries = 1, delayMs = 200): Promise<string[]> {
+    let lastError: unknown
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        return await this.client.listDeskIds()
+      } catch (error) {
+        lastError = error
+        if (attempt < retries) {
+          await new Promise((resolve) => setTimeout(resolve, delayMs))
+        }
+      }
+    }
+    throw lastError
+  }
+
   constructor(
     private readonly organizationId: string,
     private readonly client: WiFi2BleClient,
@@ -37,8 +93,50 @@ export class DeskService {
   ) {}
 
   async syncAllDesks(): Promise<DeskTwin[]> {
-    const ids = await this.client.listDeskIds()
-    const results = await Promise.all(ids.map((id) => this.syncDesk(id)))
+    let ids: string[] = []
+    const now = Date.now()
+    const shouldRefreshList =
+      this.lastKnownDeskIds.length === 0 || now - this.lastDeskListAt > 30_000
+    try {
+      if (shouldRefreshList) {
+        ids = await this.listDeskIdsWithRetry()
+        if (ids.length) {
+          const union = new Set([...this.lastKnownDeskIds, ...ids])
+          this.lastKnownDeskIds = [...union]
+          ids = [...this.lastKnownDeskIds]
+        }
+        this.lastDeskListAt = now
+      } else {
+        ids = [...this.lastKnownDeskIds]
+      }
+    } catch (error) {
+      if (this.lastKnownDeskIds.length) {
+        const message = error instanceof Error ? error.message : 'Unknown error'
+        console.warn(
+          `[DeskService] failed to list desks (${message}). Falling back to cached IDs (${this.lastKnownDeskIds.length}).`
+        )
+        ids = [...this.lastKnownDeskIds]
+      } else {
+        const storedIds = await this.store.listDeskIdsByOrganization(this.organizationId)
+        if (storedIds.length) {
+          this.lastKnownDeskIds = [...storedIds]
+          ids = [...storedIds]
+        } else {
+          throw error
+        }
+      }
+    }
+
+    const results: Array<DeskTwin | null> = []
+    const chunkSize = 3
+    for (let i = 0; i < ids.length; i += chunkSize) {
+      const chunk = ids.slice(i, i + chunkSize)
+      const chunkResults = await Promise.all(chunk.map((id) => this.syncDesk(id)))
+      results.push(...chunkResults)
+      if (i + chunkSize < ids.length) {
+        await new Promise((resolve) => setTimeout(resolve, 80))
+      }
+    }
     return results.filter((desk): desk is DeskTwin => Boolean(desk))
   }
 
@@ -60,7 +158,10 @@ export class DeskService {
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error'
       console.error(`[DeskService] failed to sync desk ${deskId}: ${message}`)
-      return null
+      return this.store.markDeskOffline({
+        organizationId: this.organizationId,
+        deskId,
+      })
     }
   }
 
@@ -71,7 +172,20 @@ export class DeskService {
     // Basic arbitration: supersede lower/equal priority, reject if higher-priority command is active
     const existingShadow = await this.store.getShadow(deskId)
     const activeDesired = existingShadow?.desired
-    if (activeDesired?.commandId) {
+
+    const now = new Date()
+    const holdWindowMs =
+      params.holdMs && params.holdMs > 0
+        ? Math.min(params.holdMs, 10 * 60_000) // cap at 10 minutes
+        : (HOLD_WINDOW_MS_BY_SOURCE[source] ?? 30_000)
+
+    const reuseActiveCommand =
+      Boolean(activeDesired?.commandId) &&
+      Boolean(activeDesired?.idempotencyKey) &&
+      Boolean(idempotencyKey) &&
+      activeDesired?.idempotencyKey === idempotencyKey
+
+    if (activeDesired?.commandId && !reuseActiveCommand) {
       const activePriority = activeDesired.priority ?? resolvedPriority
       if (activePriority > resolvedPriority) {
         throw new Error('Desk has an active higher-priority command')
@@ -83,11 +197,43 @@ export class DeskService {
       })
     }
 
-    const now = new Date()
-    const holdWindowMs =
-      params.holdMs && params.holdMs > 0
-        ? Math.min(params.holdMs, 10 * 60_000) // cap at 10 minutes
-        : (HOLD_WINDOW_MS_BY_SOURCE[source] ?? 30_000)
+    if (reuseActiveCommand && activeDesired?.commandId) {
+      const holdUntil = new Date(now.getTime() + holdWindowMs)
+      await this.store.updateDesired(deskId, {
+        positionMm,
+        source,
+        priority: activeDesired.priority ?? resolvedPriority,
+        requestedAt: activeDesired.requestedAt ?? now,
+        startedAt: activeDesired.startedAt ?? now,
+        holdUntil,
+        idempotencyKey,
+        lastAssertAt: now,
+      })
+
+      try {
+        const response = await this.client.updateDeskState(deskId, {
+          position_mm: positionMm,
+        })
+
+        await this.store.updateCommandStatus(activeDesired.commandId, 'running')
+
+        return {
+          commandId: activeDesired.commandId,
+          response,
+        }
+      } catch (error) {
+        const { errorCode, errorMessage } = mapGatewayError(error)
+        await this.store.updateCommandStatus(activeDesired.commandId, 'failed', {
+          errorCode,
+          errorMessage,
+        })
+        const latestShadow = await this.store.getShadow(deskId)
+        if (latestShadow?.desired?.commandId === activeDesired.commandId) {
+          await this.store.updateDesired(deskId, { commandId: undefined })
+        }
+        throw error
+      }
+    }
     const desiredState: DeskDesiredState = {
       positionMm,
       source,
@@ -95,6 +241,7 @@ export class DeskService {
       requestedAt: now,
       idempotencyKey,
       startedAt: now,
+      lastAssertAt: now,
       holdUntil: new Date(now.getTime() + holdWindowMs),
     }
 
@@ -124,10 +271,15 @@ export class DeskService {
         response,
       }
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unknown error'
+      const { errorCode, errorMessage } = mapGatewayError(error)
       await this.store.updateCommandStatus(commandId, 'failed', {
-        errorMessage: message,
+        errorCode,
+        errorMessage,
       })
+      const latestShadow = await this.store.getShadow(deskId)
+      if (latestShadow?.desired?.commandId === commandId) {
+        await this.store.updateDesired(deskId, { commandId: undefined })
+      }
       throw error
     }
   }

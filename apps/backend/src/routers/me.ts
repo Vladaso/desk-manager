@@ -5,6 +5,7 @@ import { desk, deskAssignment, deskMetadata, deskStateTimeseries } from '@/db/sc
 import { and, eq, gte, inArray, sql } from 'drizzle-orm'
 import { getActiveOrganization } from '@/lib/auth/organization'
 import { MIN_HEIGHT_DEFAULT, MAX_HEIGHT_DEFAULT } from '@desk-manager/shared'
+import { computeSitStandFromTimeseries, msToMinutesRounded } from '@/lib/desks/desk-stats'
 
 type DailySitStand = {
   date: string
@@ -253,39 +254,26 @@ export const meRouter = new Hono<ExtendedContext>()
         continue
       }
 
-      let sitMs = 0
-      let standMs = 0
+      const computed = computeSitStandFromTimeseries(
+        rows.map((r) => ({
+          occurredAt: r.occurredAt,
+          positionMm: r.positionMm ?? null,
+        })),
+        threshold
+      )
 
-      for (let i = 0; i < rows.length - 1; i++) {
-        const current = rows[i]
-        const next = rows[i + 1]
-        if (!current.occurredAt || !next.occurredAt) continue
-
-        const dt = new Date(next.occurredAt).getTime() - new Date(current.occurredAt).getTime()
-        if (dt <= 0) continue
-
-        // Ignore extremely large gaps (desk offline / poller stopped).
-        if (dt > 60 * 60 * 1000) continue
-
-        const position = current.positionMm ?? threshold
-        const dateKey = new Date(current.occurredAt).toISOString().slice(0, 10)
-        const bucket = perDay.get(dateKey) ?? { sitMs: 0, standMs: 0 }
-
-        if (position >= threshold) {
-          standMs += dt
-          bucket.standMs += dt
-        } else {
-          sitMs += dt
-          bucket.sitMs += dt
-        }
-
-        perDay.set(dateKey, bucket)
-      }
+      computed.perDay.forEach((bucket, dateKey) => {
+        const existing = perDay.get(dateKey) ?? { sitMs: 0, standMs: 0 }
+        perDay.set(dateKey, {
+          sitMs: existing.sitMs + bucket.sitMs,
+          standMs: existing.standMs + bucket.standMs,
+        })
+      })
 
       perDesk.push({
         deskId,
-        sitMinutes: Math.round(sitMs / 60000),
-        standMinutes: Math.round(standMs / 60000),
+        sitMinutes: msToMinutesRounded(computed.sitMs),
+        standMinutes: msToMinutesRounded(computed.standMs),
       })
     }
 
@@ -293,8 +281,8 @@ export const meRouter = new Hono<ExtendedContext>()
       .sort(([a], [b]) => (a < b ? -1 : 1))
       .map(([date, value]) => ({
         date,
-        sitMinutes: Math.round(value.sitMs / 60000),
-        standMinutes: Math.round(value.standMs / 60000),
+        sitMinutes: msToMinutesRounded(value.sitMs),
+        standMinutes: msToMinutesRounded(value.standMs),
       }))
 
     return c.json({

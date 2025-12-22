@@ -6,12 +6,14 @@ import { WiFi2BleClient } from '../api/wifi2ble-client'
 import { DeskPoller } from './poller'
 import { CommandOrchestrator } from './command-orchestrator'
 import { desk, deskPreset, deskPresetSchedule } from '@/db/schema'
+import { getDayToken, isDailyScheduleDue, isOneTimeScheduleDue } from './scheduling'
 
 type PollerEntry = {
   poller: DeskPoller
 }
 
 const pollers = new Map<string, PollerEntry>()
+const reachableDeskIdsByOrg = new Map<string, Set<string>>()
 const logger = console
 
 const getApiKey = () => {
@@ -65,6 +67,7 @@ const startPoller = async (
     logger,
     onCycleComplete: async (result) => {
       if (result.success) {
+        reachableDeskIdsByOrg.set(organizationId, new Set(result.desks.map((desk) => desk.deskId)))
         await Promise.all(
           result.desks.map((desk) => orchestrator.reconcileCommandState(desk.deskId))
         )
@@ -91,8 +94,13 @@ const stopPoller = (organizationId: string) => {
 
 export const isPollerActive = (organizationId: string) => pollers.has(organizationId)
 export const setOrganizationStatus = updateOrganizationStatus
+export const getReachableDeskIds = (organizationId: string) =>
+  reachableDeskIdsByOrg.get(organizationId)
+export const setReachableDeskIds = (organizationId: string, deskIds: string[]) => {
+  reachableDeskIdsByOrg.set(organizationId, new Set(deskIds))
+}
 
-// --- Schedule executor (lightweight, in-memory “once per day” guard) ---
+// --- Schedule executor (lightweight, in-memory once-per-day guard) ---
 const scheduleRunHistory = new Map<string, string>() // scheduleId -> YYYY-MM-DD
 
 const createScheduleRunner = (organizationId: string, service: DeskService) => {
@@ -121,40 +129,34 @@ const createScheduleRunner = (organizationId: string, service: DeskService) => {
       .where(eq(desk.organizationId, organizationId))
 
     const nowDate = new Date()
-    const todayStr = nowDate.toISOString().slice(0, 10)
+    const todayToken = getDayToken(nowDate)
 
     for (const s of schedules) {
       // One-time schedule
-      if (s.executeAt && s.executeAt.getTime() <= nowDate.getTime()) {
+      if (s.executeAt && isOneTimeScheduleDue(nowDate, s.executeAt)) {
         logger.info(
           `[ScheduleRunner] executing one-time schedule ${s.id} for desk ${s.deskId} at ${nowDate.toISOString()}`
         )
-        await triggerSchedule(service, s, todayStr)
+        await triggerSchedule(service, s, todayToken)
         await db.delete(deskPresetSchedule).where(eq(deskPresetSchedule.id, s.id))
         continue
       }
 
       // Daily/recurring by timeOfDay
       if (!s.timeOfDay) continue
-      if (scheduleRunHistory.get(s.id) === todayStr) continue
-
-      const [hh, mm] = s.timeOfDay.split(':').map((v) => Number(v))
-      const scheduled = new Date(
-        nowDate.getFullYear(),
-        nowDate.getMonth(),
-        nowDate.getDate(),
-        hh,
-        mm,
-        0,
-        0
-      )
-      // allow a 90s window to avoid missing the exact minute
-      if (Math.abs(nowDate.getTime() - scheduled.getTime()) <= 90_000) {
+      const alreadyRanToken = scheduleRunHistory.get(s.id)
+      if (
+        isDailyScheduleDue({
+          now: nowDate,
+          timeOfDay: s.timeOfDay,
+          alreadyRanToken,
+        })
+      ) {
         logger.info(
           `[ScheduleRunner] executing daily schedule ${s.id} for desk ${s.deskId} at ${nowDate.toISOString()}`
         )
-        await triggerSchedule(service, s, todayStr)
-        scheduleRunHistory.set(s.id, todayStr)
+        await triggerSchedule(service, s, todayToken)
+        scheduleRunHistory.set(s.id, todayToken)
       }
     }
   }

@@ -24,8 +24,20 @@ type UpsertDeskInput = {
 
 export class DeskTwinStore {
   static readonly RECENT_EVENT_WINDOW_MS = 10 * 60 * 1000
+  static readonly TIMESERIES_MIN_INTERVAL_MS = 5_000
+  static readonly TIMESERIES_FORCE_INTERVAL_MS = 30_000
+  static readonly TIMESERIES_POSITION_DELTA_MM = 5
+  static readonly TIMESERIES_SPEED_DELTA_MMS = 5
 
   constructor(private readonly database = db) {}
+
+  async listDeskIdsByOrganization(organizationId: string) {
+    const rows = await this.database
+      .select({ deskId: desk.id })
+      .from(desk)
+      .where(eq(desk.organizationId, organizationId))
+    return rows.map((row) => row.deskId)
+  }
 
   async upsertDeskAndShadow(input: UpsertDeskInput): Promise<DeskTwin> {
     const { organizationId, deskId, snapshot, desired } = input
@@ -85,7 +97,7 @@ export class DeskTwinStore {
       .returning()
 
     await this.detectEvents(deskId, previousReported, reported)
-    await this.appendTimeseries(deskId, reported)
+    await this.appendTimeseries(deskId, reported, previousReported)
 
     const shadowRow = updatedShadow[0]
     return {
@@ -97,7 +109,14 @@ export class DeskTwinStore {
     }
   }
 
-  async appendTimeseries(deskId: string, reported: DeskReportedState) {
+  async appendTimeseries(
+    deskId: string,
+    reported: DeskReportedState,
+    previous?: DeskReportedState
+  ) {
+    if (!this.shouldAppendTimeseries(reported, previous)) {
+      return
+    }
     await this.database.insert(deskStateTimeseries).values({
       id: randomUUID(),
       deskId,
@@ -110,6 +129,36 @@ export class DeskTwinStore {
       isCollision: reported.status === 'Collision' || !!reported.flags.isAntiCollision,
       payload: reported.raw ?? {},
     })
+  }
+
+  private shouldAppendTimeseries(current: DeskReportedState, previous?: DeskReportedState) {
+    if (!previous) {
+      return true
+    }
+
+    const now = current.capturedAt?.getTime() ?? Date.now()
+    const prevTime = new Date(previous.capturedAt).getTime() ?? now
+    const elapsed = Math.max(0, now - prevTime)
+    if (elapsed >= DeskTwinStore.TIMESERIES_FORCE_INTERVAL_MS) {
+      return true
+    }
+    if (elapsed < DeskTwinStore.TIMESERIES_MIN_INTERVAL_MS) {
+      return false
+    }
+
+    const positionDelta = Math.abs(current.positionMm - previous.positionMm)
+    const speedDelta = Math.abs((current.speedMms ?? 0) - (previous.speedMms ?? 0))
+    const collisionNow = current.status === 'Collision' || Boolean(current.flags?.isAntiCollision)
+    const collisionPrev =
+      previous.status === 'Collision' || Boolean(previous.flags?.isAntiCollision)
+
+    return (
+      current.status !== previous.status ||
+      current.online !== previous.online ||
+      collisionNow !== collisionPrev ||
+      positionDelta >= DeskTwinStore.TIMESERIES_POSITION_DELTA_MM ||
+      speedDelta >= DeskTwinStore.TIMESERIES_SPEED_DELTA_MMS
+    )
   }
 
   async appendEvent(params: {
@@ -284,16 +333,29 @@ export class DeskTwinStore {
   async markDeskOffline(params: { organizationId: string; deskId: string }): Promise<DeskTwin> {
     const { organizationId, deskId } = params
     const now = new Date()
-    const reported: DeskReportedState = {
-      positionMm: 0,
-      speedMms: 0,
-      status: 'PowerOff',
-      flags: {},
-      usage: {},
-      lastErrors: [],
-      online: false,
-      capturedAt: now,
-    }
+    const existingShadow = await this.database.query.deskShadow.findFirst({
+      where: eq(deskShadow.deskId, deskId),
+    })
+
+    const existingReported = existingShadow?.reported as DeskReportedState | undefined
+    const existingDesired = existingShadow?.desired as DeskDesiredState | undefined
+    const reported: DeskReportedState = existingReported
+      ? {
+          ...existingReported,
+          online: false,
+          status: existingReported.status ?? 'PowerOff',
+          capturedAt: now,
+        }
+      : {
+          positionMm: 0,
+          speedMms: 0,
+          status: 'PowerOff',
+          flags: {},
+          usage: {},
+          lastErrors: [],
+          online: false,
+          capturedAt: now,
+        }
 
     await this.database
       .insert(desk)
@@ -316,7 +378,7 @@ export class DeskTwinStore {
       .values({
         deskId,
         reported,
-        desired: {},
+        desired: existingDesired ?? {},
         version: 1,
         updatedAt: now,
       })
@@ -324,6 +386,7 @@ export class DeskTwinStore {
         target: deskShadow.deskId,
         set: {
           reported,
+          desired: existingDesired ?? deskShadow.desired,
           version: sql`${deskShadow.version} + 1`,
           updatedAt: now,
         },

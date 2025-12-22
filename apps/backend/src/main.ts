@@ -11,6 +11,7 @@ import { meRouter } from './routers/me'
 import { deviceGatewayRouter } from './routers/deviceGateway'
 import { devicesRouter } from './routers/devices'
 import { analyticsRouter } from './routers/analytics'
+import { initializeDeskPolling } from './lib/desks/polling-manager'
 
 const app = new Hono<ExtendedContext>()
   .use(logger())
@@ -40,6 +41,11 @@ const app = new Hono<ExtendedContext>()
   .route('/analytics', analyticsRouter)
 
 export type BackendRouterType = typeof app
+
+initializeDeskPolling().catch((error) => {
+  const message = error instanceof Error ? error.message : 'Failed to initialize desk polling'
+  console.warn(`[DeskPolling] ${message}`)
+})
 
 serve(
   {

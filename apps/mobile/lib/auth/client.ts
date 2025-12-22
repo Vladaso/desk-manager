@@ -17,23 +17,31 @@ export const authClient = createAuthClient({
         setItem(key, value) {
           SecureStore.setItem(key, value)
 
-          if (key === 'desk-manager_cookie') {
-            const sessionToken = JSON.parse(value)?.['better-auth.session_token']?.value
-            sendToWatch({
-              authState: (!!sessionToken).toString(),
-              sessionToken: sessionToken ?? '',
-            })
+          try {
+            if (key === 'desk-manager_cookie') {
+              const sessionToken = JSON.parse(value)?.['better-auth.session_token']?.value
+              sendToWatch({
+                authState: (!!sessionToken).toString(),
+                sessionToken: sessionToken ?? '',
+              })
+            }
+          } catch (error) {
+            console.error('Error sending to watch', error)
           }
         },
         getItem(key) {
           const value = SecureStore.getItem(key)
 
-          if (key === 'desk-manager_cookie') {
-            const sessionToken = JSON.parse(value ?? '{}')?.['better-auth.session_token']?.value
-            sendToWatch({
-              authState: (!!sessionToken).toString(),
-              sessionToken: sessionToken ?? '',
-            })
+          try {
+            if (key === 'desk-manager_cookie') {
+              const sessionToken = JSON.parse(value ?? '{}')?.['better-auth.session_token']?.value
+              sendToWatch({
+                authState: (!!sessionToken).toString(),
+                sessionToken: sessionToken ?? '',
+              })
+            }
+          } catch (error) {
+            console.error('Error sending to watch', error)
           }
 
           return value

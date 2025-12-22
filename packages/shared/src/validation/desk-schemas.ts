@@ -6,6 +6,7 @@ export const getDeskSchema = z.object({
 
 export const moveDeskSchema = z.object({
   positionMm: z.number().int().min(500).max(1400),
+  source: z.enum(['admin', 'employee', 'cleaning', 'schedule', 'system']).optional(),
   priority: z.number().int().min(1).max(1000).optional(),
   idempotencyKey: z.string().max(128).optional(),
   holdSeconds: z.number().int().min(10).max(600).optional(),

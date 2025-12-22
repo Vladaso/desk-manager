@@ -1,4 +1,4 @@
-import { useState } from 'react'
+﻿import { useEffect, useState } from 'react'
 import {
   Dialog,
   DialogContent,
@@ -37,6 +37,17 @@ export function ScheduleDialog({
   const [scheduleTime, setScheduleTime] = useState('09:00')
   const [scheduleDateTime, setScheduleDateTime] = useState('')
   const [schedulePresetId, setSchedulePresetId] = useState<string>(presets[0]?.id ?? '')
+
+  useEffect(() => {
+    if (!isOpen) return
+    if (!presets.length) {
+      setSchedulePresetId('')
+      return
+    }
+    if (!schedulePresetId || !presets.some((preset) => preset.id === schedulePresetId)) {
+      setSchedulePresetId(presets[0]?.id ?? '')
+    }
+  }, [isOpen, presets, schedulePresetId])
 
   const handleClose = () => {
     setScheduleTime('09:00')
@@ -102,11 +113,15 @@ export function ScheduleDialog({
               value={schedulePresetId}
               onChange={(event) => setSchedulePresetId(event.target.value)}
             >
-              {presets.map((preset) => (
-                <option key={preset.id} value={preset.id}>
-                  {preset.name} ({preset.heightMm} mm)
-                </option>
-              ))}
+              {presets.length === 0 ? (
+                <option value="">No presets available</option>
+              ) : (
+                presets.map((preset) => (
+                  <option key={preset.id} value={preset.id}>
+                    {preset.name} ({preset.heightMm} mm)
+                  </option>
+                ))
+              )}
             </select>
           </div>
         </div>

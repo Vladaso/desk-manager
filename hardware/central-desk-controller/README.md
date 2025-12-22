@@ -1,4 +1,4 @@
-# Button Controller
+﻿# Button Controller
 
 ## How to Run
 
@@ -31,7 +31,7 @@ Edit these in the code before building:
 ```cpp
 #define WIFI_SSID "your_wifi_name"
 #define WIFI_PASSWORD "your_wifi_password"
-#define WEBAPP_HOST "192.168.1.100"  // Your server IP
+#define WEBAPP_HOST "your_server_ip"  // Your server IP
 #define WEBAPP_PORT 5000
 #define API_KEY "your_api_key"
 #define BUTTON_PIN 10

@@ -1,7 +1,8 @@
-import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+﻿import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { authClient } from '@/lib/auth/client'
 import { client } from '@/lib/api/client'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { RefreshCw, ServerCog } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
@@ -31,10 +32,14 @@ export function DesksSection() {
   const { data: session } = authClient.useSession()
   const queryClient = useQueryClient()
   const [commandDrafts, setCommandDrafts] = useState<Record<string, string>>({})
+  const [deskSearch, setDeskSearch] = useState('')
   const [assignModalDeskId, setAssignModalDeskId] = useState<string | null>(null)
   const [playbackDeskId, setPlaybackDeskId] = useState<string | null>(null)
   const [scheduleModalDeskId, setScheduleModalDeskId] = useState<string | null>(null)
   const [lockCommand, setLockCommand] = useState<Record<string, boolean>>({})
+  const [commandSourceOverride, setCommandSourceOverride] = useState<
+    'auto' | 'admin' | 'employee' | 'cleaning' | 'schedule' | 'system'
+  >('auto')
   const organizationId = session?.user.organization?.id ?? null
   const role = session?.user.role
   const userId = session?.user.id
@@ -97,12 +102,18 @@ export function DesksSection() {
   })
 
   const moveDeskMutation = useMutation({
-    mutationFn: async (params: { deskId: string; positionMm: number; holdSeconds?: number }) => {
+    mutationFn: async (params: {
+      deskId: string
+      positionMm: number
+      holdSeconds?: number
+      source?: string
+    }) => {
       const response = await client.api.desks[':deskId'].move.$post({
         param: { deskId: params.deskId },
         json: {
           positionMm: params.positionMm,
           holdSeconds: params.holdSeconds,
+          source: params.source,
         },
       })
       const result = await response.json()
@@ -124,9 +135,9 @@ export function DesksSection() {
   })
 
   const bulkCleaningMutation = useMutation({
-    mutationFn: async (params: { positionMm: number }) => {
+    mutationFn: async (params: { positionMm: number; source?: string }) => {
       const response = await client.api.desks.cleaning['move-all'].$post({
-        json: { positionMm: params.positionMm },
+        json: { positionMm: params.positionMm, source: params.source },
       })
       const result = await response.json()
       if (!response.ok) {
@@ -257,13 +268,13 @@ export function DesksSection() {
   const desks = desksQuery.data?.desks ?? []
 
   // Role-aware filtering and ordering
-  let desksForView = desks
+  let desksForRole = desks
   if (isEmployee && userId) {
-    desksForView = desksForView.filter((desk) =>
+    desksForRole = desksForRole.filter((desk) =>
       (desk.assignedTo ?? []).some((assignment) => assignment.id === userId)
     )
   }
-  desksForView = [...desksForView].sort((a, b) => {
+  desksForRole = [...desksForRole].sort((a, b) => {
     const aActive = Boolean(a.desired?.commandId)
     const bActive = Boolean(b.desired?.commandId)
     if (aActive !== bActive) return aActive ? -1 : 1
@@ -273,11 +284,22 @@ export function DesksSection() {
     return a.deskId.localeCompare(b.deskId)
   })
 
-  const selectedDesk = desksForView.find((desk) => desk.deskId === assignModalDeskId)
+  const normalizedSearch = deskSearch.trim().toLowerCase()
+  const desksForView = normalizedSearch
+    ? desksForRole.filter((desk) => {
+        if (desk.deskId.toLowerCase().includes(normalizedSearch)) return true
+        if (desk.name?.toLowerCase().includes(normalizedSearch)) return true
+        return (desk.assignedTo ?? []).some((member) =>
+          member.name?.toLowerCase().includes(normalizedSearch)
+        )
+      })
+    : desksForRole
+
+  const selectedDesk = desksForRole.find((desk) => desk.deskId === assignModalDeskId)
 
   // Prepare preset queries per desk (admin/employee only)
   const presetQueries = useQueries({
-    queries: desksForView.map((deskItem) => ({
+    queries: desksForRole.map((deskItem) => ({
       queryKey: ['deskPresets', deskItem.deskId],
       queryFn: async () => {
         const response = await client.api.desks[':deskId'].presets.$get({
@@ -294,7 +316,7 @@ export function DesksSection() {
   })
   const presetMap = new Map<string, DeskPreset[]>()
   presetQueries.forEach((query, index) => {
-    const deskId = desksForView[index]?.deskId
+    const deskId = desksForRole[index]?.deskId
     if (deskId) {
       presetMap.set(deskId, (query.data?.presets ?? []) as DeskPreset[])
     }
@@ -381,7 +403,7 @@ export function DesksSection() {
   })
 
   const scheduleQueries = useQueries({
-    queries: desksForView.map((deskItem) => ({
+    queries: desksForRole.map((deskItem) => ({
       queryKey: ['deskSchedules', deskItem.deskId],
       queryFn: async () => {
         const response = await client.api.desks[':deskId']['preset-schedules'].$get({
@@ -398,10 +420,108 @@ export function DesksSection() {
   })
   const scheduleMap = new Map<string, DeskPresetSchedule[]>()
   scheduleQueries.forEach((query, index) => {
-    const deskId = desksForView[index]?.deskId
+    const deskId = desksForRole[index]?.deskId
     if (deskId) {
       scheduleMap.set(deskId, (query.data?.schedules ?? []) as DeskPresetSchedule[])
     }
+  })
+
+  const bulkScheduleMutation = useMutation({
+    mutationFn: async (params: { heightMm: number; timeOfDay?: string; executeAt?: string }) => {
+      const { timeOfDay, executeAt } = params
+      if (!timeOfDay && !executeAt) {
+        throw new Error('Provide a daily time or a one-time date/time.')
+      }
+      const targetHeight = Math.max(
+        MIN_HEIGHT_DEFAULT,
+        Math.min(MAX_HEIGHT_DEFAULT, Math.round(params.heightMm))
+      )
+
+      const desksToSchedule = desksForRole
+      if (!desksToSchedule.length) {
+        return { scheduled: 0 }
+      }
+
+      const failures: Array<{ deskId: string; error: string }> = []
+
+      const loadPresets = async (deskId: string) => {
+        const response = await client.api.desks[':deskId'].presets.$get({
+          param: { deskId },
+        })
+        const result = await response.json()
+        if (!response.ok) {
+          throw new Error((result as { message?: string }).message ?? 'Failed to load presets')
+        }
+        return (result as { presets: DeskPreset[] }).presets ?? []
+      }
+
+      for (const desk of desksToSchedule) {
+        try {
+          let presets = presetMap.get(desk.deskId)
+          if (!presets) {
+            presets = await loadPresets(desk.deskId)
+          }
+
+          let preset = presets.find((item) => item.heightMm === targetHeight)
+          if (!preset) {
+            const createResponse = await client.api.desks[':deskId'].presets.$post({
+              param: { deskId: desk.deskId },
+              json: { heightMm: targetHeight },
+            })
+            const createResult = await createResponse.json()
+            if (!createResponse.ok) {
+              throw new Error(
+                (createResult as { message?: string }).message ?? 'Failed to save preset'
+              )
+            }
+            presets = await loadPresets(desk.deskId)
+            preset = presets.find((item) => item.heightMm === targetHeight)
+          }
+
+          if (!preset) {
+            throw new Error('Preset not available after create')
+          }
+
+          const scheduleResponse = await client.api.desks[':deskId']['preset-schedules'].$post({
+            param: { deskId: desk.deskId },
+            json: {
+              presetId: preset.id,
+              timeOfDay,
+              executeAt,
+            },
+          })
+          const scheduleResult = await scheduleResponse.json()
+          if (!scheduleResponse.ok) {
+            throw new Error(
+              (scheduleResult as { message?: string }).message ?? 'Failed to create schedule'
+            )
+          }
+        } catch (error) {
+          failures.push({
+            deskId: desk.deskId,
+            error: error instanceof Error ? error.message : 'Unknown error',
+          })
+        }
+      }
+
+      if (failures.length) {
+        const details = failures.map((failure) => `${failure.deskId}: ${failure.error}`).join('; ')
+
+        throw new Error(
+          `Scheduled ${desksToSchedule.length - failures.length}/${desksToSchedule.length} desks. Failures: ${details}`
+        )
+      }
+
+      return { scheduled: desksToSchedule.length }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['deskSchedules'] })
+      queryClient.invalidateQueries({ queryKey: ['deskPresets'] })
+      toast.success('Global schedule saved')
+    },
+    onError: (error: unknown) => {
+      toast.error(error instanceof Error ? error.message : 'Failed to schedule desks')
+    },
   })
 
   const canSync = Boolean(status?.configured)
@@ -462,14 +582,52 @@ export function DesksSection() {
       <div className="relative">
         <div className="py-2 px-6 space-y-6">
           <CleaningControls
-            onBulkMove={(positionMm) => bulkCleaningMutation.mutate({ positionMm })}
+            onBulkMove={(positionMm) =>
+              bulkCleaningMutation.mutate({
+                positionMm,
+                source:
+                  isAdmin && commandSourceOverride !== 'auto' ? commandSourceOverride : undefined,
+              })
+            }
             isPending={bulkCleaningMutation.isPending}
+            onBulkSchedule={isAdmin ? (params) => bulkScheduleMutation.mutate(params) : undefined}
+            isScheduling={bulkScheduleMutation.isPending}
           />
 
           <WiFi2BleBoxStatus
             status={status}
             hasOrganization={Boolean(session?.user.organization)}
           />
+
+          <div className="flex flex-wrap items-center justify-between gap-3 px-1">
+            <div className="text-xs text-muted-foreground">
+              Showing {desksForView.length} of {desksForRole.length} desks
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {isAdmin && (
+                <select
+                  className="h-8 rounded border border-input bg-background px-2 text-xs text-muted-foreground"
+                  value={commandSourceOverride}
+                  onChange={(event) =>
+                    setCommandSourceOverride(event.target.value as typeof commandSourceOverride)
+                  }
+                >
+                  <option value="auto">Command role: Auto</option>
+                  <option value="admin">Command role: Admin</option>
+                  <option value="employee">Command role: Employee</option>
+                  <option value="cleaning">Command role: Cleaner</option>
+                  <option value="schedule">Command role: Schedule</option>
+                  <option value="system">Command role: System</option>
+                </select>
+              )}
+              <Input
+                className="h-8 w-60"
+                placeholder="Search desk ID, name, or assignee"
+                value={deskSearch}
+                onChange={(event) => setDeskSearch(event.target.value)}
+              />
+            </div>
+          </div>
 
           <DeskInventoryTable
             desks={desksForView}
@@ -487,7 +645,13 @@ export function DesksSection() {
             eventValidityMs={EVENT_VALIDITY_MS}
             onCommandDraftChange={updateCommandDraft}
             onLockCommandChange={updateLockCommand}
-            onMoveDesk={(params) => moveDeskMutation.mutate(params)}
+            onMoveDesk={(params) =>
+              moveDeskMutation.mutate({
+                ...params,
+                source:
+                  isAdmin && commandSourceOverride !== 'auto' ? commandSourceOverride : undefined,
+              })
+            }
             onCreatePreset={(params) => createPresetMutation.mutate(params)}
             onDeleteSchedule={(params) => deleteScheduleMutation.mutate(params)}
             onOpenAssignModal={setAssignModalDeskId}

@@ -2,6 +2,16 @@ import type { DeskCommandResult, DeskSnapshotResponse } from '../desks/types'
 
 const API_VERSION = 'v2'
 
+export class WiFi2BleRequestError extends Error {
+  constructor(
+    public readonly status: number,
+    public readonly statusText: string,
+    public readonly bodyText: string
+  ) {
+    super(`WiFi2BLE request failed (${status} ${statusText}) ${bodyText}`)
+    this.name = 'WiFi2BleRequestError'
+  }
+}
 export class WiFi2BleClient {
   constructor(
     private readonly baseUrl: string,
@@ -40,9 +50,7 @@ export class WiFi2BleClient {
         return null as T
       }
       const bodyText = await response.text().catch(() => '')
-      throw new Error(
-        `WiFi2BLE request failed (${response.status} ${response.statusText}) ${bodyText}`
-      )
+      throw new WiFi2BleRequestError(response.status, response.statusText, bodyText)
     }
 
     return (await response.json()) as T

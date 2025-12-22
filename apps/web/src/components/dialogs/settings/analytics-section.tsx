@@ -189,7 +189,7 @@ export function AnalyticsSection() {
   }
 
   return (
-    <div className="relative min-h-screen bg-muted/30">
+    <div className="relative min-h-screen">
       <div className="max-w-6xl mx-auto py-10 px-6 space-y-6 lg:pt-10 pt-20">
         <div className="flex items-center justify-between gap-4">
           <div>

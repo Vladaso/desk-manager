@@ -1,13 +1,29 @@
-import { createContext, useContext, useState } from 'react'
+﻿import { createContext, useContext, useState } from 'react'
 
 interface DesksContextType {
   selectedDeskId: string | null
   setSelectedDeskId: (deskId: string | null) => void
+  playback: {
+    active: boolean
+    deskId: string | null
+    heightMm?: number
+    timeLabel?: string
+  }
+  setPlayback: (payload: {
+    active: boolean
+    deskId: string | null
+    heightMm?: number
+    timeLabel?: string
+  }) => void
 }
 
 const DesksContext = createContext<DesksContextType>({
   selectedDeskId: null,
   setSelectedDeskId: () => {
+    /* no-op */
+  },
+  playback: { active: false, deskId: null },
+  setPlayback: () => {
     /* no-op */
   },
 })
@@ -22,9 +38,13 @@ export default function DesksProvider({ children }: { children: React.ReactNode 
       return null
     }
   })
+  const [playback, setPlayback] = useState<DesksContextType['playback']>({
+    active: false,
+    deskId: null,
+  })
 
   return (
-    <DesksContext.Provider value={{ selectedDeskId, setSelectedDeskId }}>
+    <DesksContext.Provider value={{ selectedDeskId, setSelectedDeskId, playback, setPlayback }}>
       {children}
     </DesksContext.Provider>
   )

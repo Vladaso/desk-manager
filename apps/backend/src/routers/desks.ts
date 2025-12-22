@@ -14,7 +14,12 @@ import {
   deskMetadata,
 } from '@/db/schema'
 import { count, eq, and, gte, lte, sql, inArray, desc } from 'drizzle-orm'
-import { isPollerActive, setOrganizationStatus } from '@/lib/desks/polling-manager'
+import {
+  getReachableDeskIds,
+  isPollerActive,
+  setOrganizationStatus,
+  setReachableDeskIds,
+} from '@/lib/desks/polling-manager'
 import { requiredRole } from '@/middleware/auth-middleware'
 import { randomUUID } from 'node:crypto'
 import { Desks } from '@/lib/desks'
@@ -91,7 +96,7 @@ export const desksRouter = new Hono<ExtendedContext>()
     const role = user.role
     let visible = enriched
     if (role !== 'admin' && role !== 'cleaner') {
-      visible = enriched.filter((item) =>
+      visible = visible.filter((item) =>
         item.assignedTo.some((assignment) => assignment.id === user.id)
       )
     }
@@ -267,6 +272,10 @@ export const desksRouter = new Hono<ExtendedContext>()
       Desks.resolveWifiBleUrl(organization.wifiBleBoxUrl)
     )
     const desks = await service.syncAllDesks()
+    setReachableDeskIds(
+      organization.id,
+      desks.filter((deskItem) => deskItem.reported.online).map((deskItem) => deskItem.deskId)
+    )
     await setOrganizationStatus(organization.id, 'connected', new Date())
     return c.json({ desks })
   })
@@ -283,8 +292,12 @@ export const desksRouter = new Hono<ExtendedContext>()
         Desks.resolveWifiBleUrl(organization.wifiBleBoxUrl)
       )
       const deskId = c.req.param('deskId')
-      const { positionMm, priority, idempotencyKey, holdSeconds } = c.req.valid('json')
+      const { positionMm, priority, idempotencyKey, holdSeconds, source } = c.req.valid('json')
 
+      const reachable = getReachableDeskIds(organization.id)
+      if (reachable && reachable.size && !reachable.has(deskId)) {
+        return c.json({ message: 'Desk not reachable via WiFi2BLE gateway' }, 404)
+      }
       const dbDesk = await db.query.desk.findFirst({
         where: eq(desk.id, deskId),
       })
@@ -292,10 +305,13 @@ export const desksRouter = new Hono<ExtendedContext>()
         return c.json({ message: 'Desk not found' }, 404)
       }
 
+      const resolvedSource =
+        user.role === 'admin' && source ? source : user.role === 'admin' ? 'admin' : 'employee'
+
       const result = await service.sendMoveCommand({
         deskId,
         positionMm,
-        source: user.role === 'admin' ? 'admin' : 'employee',
+        source: resolvedSource,
         requestedByUserId: user.id,
         priority,
         idempotencyKey,
@@ -708,7 +724,7 @@ export const desksRouter = new Hono<ExtendedContext>()
   // Cleaner/admin bulk move for cleaning mode
   .post(
     '/cleaning/move-all',
-    zValidator('json', moveDeskSchema.pick({ positionMm: true })),
+    zValidator('json', moveDeskSchema.pick({ positionMm: true, source: true })),
     async (c) => {
       const user = c.get('user')
       if (!(user.role === 'cleaner' || user.role === 'admin')) {
@@ -718,20 +734,26 @@ export const desksRouter = new Hono<ExtendedContext>()
       if (!organization || !organization.wifiBleBoxUrl) {
         return c.json({ message: 'Organization WiFi2BLE endpoint unavailable' }, 400)
       }
-      const { positionMm } = c.req.valid('json')
+      const { positionMm, source } = c.req.valid('json')
+      const effectiveSource = user.role === 'admin' ? (source ?? 'admin') : 'cleaning'
       const service = Desks.createDeskService(
         organization.id,
         Desks.resolveWifiBleUrl(organization.wifiBleBoxUrl)
       )
       const desks = await Desks.store.listTwinsByOrganization(organization.id)
+      const reachable = getReachableDeskIds(organization.id)
+      const reachableList =
+        reachable && reachable.size
+          ? desks.filter((deskItem) => reachable.has(deskItem.deskId))
+          : desks
 
       const results = await Promise.all(
-        desks.map(async (d) => {
+        reachableList.map(async (d) => {
           try {
             await service.sendMoveCommand({
               deskId: d.deskId,
               positionMm,
-              source: 'cleaning',
+              source: effectiveSource,
               requestedByUserId: user.id,
             })
             return { deskId: d.deskId, status: 'ok' as const }
