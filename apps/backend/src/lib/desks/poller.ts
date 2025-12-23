@@ -13,6 +13,7 @@ type PollerOptions = {
 export class DeskPoller {
   private timer?: ReturnType<typeof setTimeout>
   private running = false
+  private lastSuccessLogAt = 0
 
   constructor(
     private readonly service: DeskService,
@@ -49,7 +50,15 @@ export class DeskPoller {
     }
 
     try {
+      const startedAt = Date.now()
       const desks = await this.service.syncAllDesks()
+      const durationMs = Date.now() - startedAt
+      if (Date.now() - this.lastSuccessLogAt > 30_000) {
+        this.lastSuccessLogAt = Date.now()
+        this.options.logger?.info?.(
+          `[DeskPoller] tick ok: desks=${desks.length} duration=${durationMs}ms`
+        )
+      }
       if (this.options.onSnapshot) {
         for (const desk of desks) {
           await this.options.onSnapshot(desk)

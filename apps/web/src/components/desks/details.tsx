@@ -284,10 +284,11 @@ export default function DeskDetails() {
 
   const playbackHeight =
     playback.active && playback.deskId === selectedDeskId ? playback.heightMm : undefined
+  const positionInputValue = playbackActive ? String(Math.round(reportedHeight)) : positionDraft
 
   useEffect(() => {
     if (typeof playbackHeight === 'number') {
-      setPositionMm(playbackHeight)
+      setPositionMm(Math.round(playbackHeight))
       return
     }
     if (moveDirection || manualOverrideUntil > Date.now()) {
@@ -316,7 +317,7 @@ export default function DeskDetails() {
   useEffect(() => {
     if (isEditingPosition) return
     if (typeof positionMm === 'number') {
-      setPositionDraft(String(positionMm))
+      setPositionDraft(String(Math.round(positionMm)))
     }
   }, [positionMm, isEditingPosition])
 
@@ -555,8 +556,10 @@ export default function DeskDetails() {
                       type="text"
                       inputMode="numeric"
                       pattern="[0-9]*"
-                      value={positionDraft}
+                      value={positionInputValue}
+                      readOnly={playbackActive}
                       onChange={(event) => {
+                        if (playbackActive) return
                         setPositionDraft((event.target as HTMLInputElement).value)
                       }}
                       onFocus={() => setIsEditingPosition(true)}

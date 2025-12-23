@@ -170,6 +170,8 @@ export const desksRouter = new Hono<ExtendedContext>()
       .select({
         occurredAt: deskStateTimeseries.occurredAt,
         positionMm: deskStateTimeseries.positionMm,
+        speedMms: deskStateTimeseries.speedMms,
+        isMoving: deskStateTimeseries.isMoving,
         status: deskStateTimeseries.status,
         isCollision: deskStateTimeseries.isCollision,
       })
@@ -271,7 +273,7 @@ export const desksRouter = new Hono<ExtendedContext>()
       organization.id,
       Desks.resolveWifiBleUrl(organization.wifiBleBoxUrl)
     )
-    const desks = await service.syncAllDesks()
+    const desks = await service.syncAllDesks({ forceList: true })
     setReachableDeskIds(
       organization.id,
       desks.filter((deskItem) => deskItem.reported.online).map((deskItem) => deskItem.deskId)
@@ -354,6 +356,9 @@ export const desksRouter = new Hono<ExtendedContext>()
       sql`DELETE FROM desk_event USING desk WHERE desk_event.desk_id = desk.id AND desk.organization_id = ${org.id}`
     )
     await db.delete(desk).where(eq(desk.organizationId, org.id))
+    await db.execute(
+      sql`DELETE FROM desk_state_timeseries WHERE desk_id NOT IN (SELECT id FROM desk)`
+    )
 
     return c.json({
       message: 'Organization desks reset. Trigger a sync to ingest current devices.',

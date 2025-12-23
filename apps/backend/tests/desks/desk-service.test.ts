@@ -212,6 +212,8 @@ const createSyncMocks = () => {
   }
 
   const store = {
+    listActiveDeskIdsByOrganization: async () => [],
+    pruneTimeseriesForOrganization: async () => {},
     upsertDeskAndShadow: async ({ deskId }: { deskId: string }) => ({
       deskId,
       reported: {

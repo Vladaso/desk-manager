@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { and, eq, inArray, sql } from 'drizzle-orm'
+import { and, eq, gte, inArray, sql } from 'drizzle-orm'
 import { db } from '@/db/db'
 import {
   desk,
@@ -37,6 +37,22 @@ export class DeskTwinStore {
       .from(desk)
       .where(eq(desk.organizationId, organizationId))
     return rows.map((row) => row.deskId)
+  }
+
+  async listActiveDeskIdsByOrganization(organizationId: string, maxAgeMs: number) {
+    const cutoff = new Date(Date.now() - maxAgeMs)
+    const rows = await this.database
+      .select({ deskId: desk.id })
+      .from(desk)
+      .where(and(eq(desk.organizationId, organizationId), gte(desk.updatedAt, cutoff)))
+    return rows.map((row) => row.deskId)
+  }
+
+  async pruneTimeseriesForOrganization(organizationId: string, maxAgeMs: number) {
+    const cutoff = new Date(Date.now() - maxAgeMs)
+    await this.database.execute(
+      sql`DELETE FROM desk_state_timeseries USING desk WHERE desk_state_timeseries.desk_id = desk.id AND desk.organization_id = ${organizationId} AND desk_state_timeseries.occurred_at < ${cutoff}`
+    )
   }
 
   async upsertDeskAndShadow(input: UpsertDeskInput): Promise<DeskTwin> {

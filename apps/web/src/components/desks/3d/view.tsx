@@ -1,6 +1,6 @@
 ﻿import { useMutation, useQuery } from '@tanstack/react-query'
 import { Canvas } from '@react-three/fiber'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { client } from '@/lib/api/client'
 import { useDesks } from '@/providers/desks-provider'
 import { SimpleOrbitControls } from './orbit-controls'
@@ -8,17 +8,23 @@ import { DeskMesh } from './mesh'
 import { authClient } from '@/lib/auth/client'
 import { RefreshCw, Cloud, Play, Pause } from 'lucide-react'
 
-type DeskSeriesPoint = {
+type DeskSeriesPointRaw = {
   occurredAt: string
   positionMm: number
+  speedMms?: number
+  isMoving?: boolean
   status: string
   isCollision: boolean
 }
 
+type DeskSeriesPoint = DeskSeriesPointRaw & {
+  timeMs: number
+}
+
 type Timeline = {
-  frameTimes: number[]
-  heightsByDesk: Record<string, number[]>
-  collisionsByDesk: Record<string, boolean[]>
+  minTime: number
+  maxTime: number
+  seriesByDesk: Record<string, DeskSeriesPoint[]>
 }
 
 type DeskCommandSummary = {
@@ -73,6 +79,13 @@ type DeskStatusResponse = {
 }
 
 const ACTIVE_COMMAND_WINDOW_MS = 30_000
+const PLAYBACK_MAX_GAP_MS = 30 * 60 * 1000
+const PLAYBACK_UPDATE_INTERVAL_MS = 33
+const PLAYBACK_SERIES_LIMIT = 600
+const PLAYBACK_WINDOW_HOURS = 6
+const PLAYBACK_BASE_RATE = 2.2
+const PLAYBACK_PLAY_MULTIPLIER = 1.4
+const PLAYBACK_MAX_RATE = 6
 
 function isRecentCommandConflict(cmd?: DeskCommandSummary | null) {
   if (!cmd) return false
@@ -98,9 +111,11 @@ export function Desks3DView() {
   const isAdmin = session?.user.role === 'admin'
   const [mode, setMode] = useState<'live' | 'playback'>('live')
   const [timeline, setTimeline] = useState<Timeline | null>(null)
-  const [currentFrame, setCurrentFrame] = useState(0)
   const [playing, setPlaying] = useState(false)
+  const [playbackTimeMs, setPlaybackTimeMs] = useState<number | null>(null)
+  const playbackTimeRef = useRef<number | null>(null)
   const [search, setSearch] = useState('')
+  const [hoveredDeskId, setHoveredDeskId] = useState<string | null>(null)
   const [speedScale, setSpeedScale] = useState(() => {
     if (typeof window === 'undefined') return 1
     const stored = window.localStorage.getItem('deskAnimSpeed')
@@ -112,6 +127,18 @@ export function Desks3DView() {
     if (typeof window === 'undefined') return
     window.localStorage.setItem('deskAnimSpeed', String(speedScale))
   }, [speedScale])
+
+  const playbackRate = useMemo(() => {
+    const base = PLAYBACK_BASE_RATE * speedScale
+    const boosted = mode === 'playback' && playing ? base * PLAYBACK_PLAY_MULTIPLIER : base
+    return Math.min(PLAYBACK_MAX_RATE, boosted)
+  }, [speedScale, mode, playing])
+
+  useEffect(() => {
+    if (mode === 'live' && speedScale > 1.6) {
+      setSpeedScale(1.6)
+    }
+  }, [mode, speedScale])
 
   const statusQuery = useQuery<DeskStatusResponse>({
     queryKey: ['deskStatus', organizationId, '3d'],
@@ -241,82 +268,101 @@ export function Desks3DView() {
 
     const limitedDesks = desks.slice(0, 20)
     const baseUrl = import.meta.env.VITE_BACKEND_URL as string
+    const to = new Date()
+    const from = new Date(to.getTime() - PLAYBACK_WINDOW_HOURS * 60 * 60 * 1000)
 
     const seriesEntries = await Promise.all(
       limitedDesks.map(async (d) => {
-        const res = await fetch(
-          `${baseUrl}/api/desks/${encodeURIComponent(d.deskId)}/series?limit=120`,
-          { credentials: 'include' }
-        )
-        const payload = (await res.json().catch(() => ({}))) as { series?: DeskSeriesPoint[] }
-        if (!res.ok) {
-          return [d.deskId, [] as DeskSeriesPoint[]] as const
+        try {
+          const params = new URLSearchParams()
+          params.set('limit', String(PLAYBACK_SERIES_LIMIT))
+          params.set('from', from.toISOString())
+          params.set('to', to.toISOString())
+          const res = await fetch(
+            `${baseUrl}/api/desks/${encodeURIComponent(d.deskId)}/series?${params.toString()}`,
+            { credentials: 'include' }
+          )
+          const payload = (await res.json().catch(() => ({}))) as {
+            series?: DeskSeriesPointRaw[]
+          }
+          if (!res.ok) {
+            return [d.deskId, [] as DeskSeriesPointRaw[]] as const
+          }
+          return [d.deskId, (payload.series ?? []) as DeskSeriesPointRaw[]] as const
+        } catch {
+          return [d.deskId, [] as DeskSeriesPointRaw[]] as const
         }
-        return [d.deskId, (payload.series ?? []) as DeskSeriesPoint[]] as const
       })
     )
 
     const seriesByDesk: Record<string, DeskSeriesPoint[]> = {}
-    const allTimes = new Set<number>()
+    let minTime = Number.POSITIVE_INFINITY
+    let maxTime = 0
 
     for (const [deskId, series] of seriesEntries) {
-      const sorted = [...series].sort(
-        (a, b) => new Date(a.occurredAt).getTime() - new Date(b.occurredAt).getTime()
-      )
-      if (!sorted.length) continue
-      seriesByDesk[deskId] = sorted
-      sorted.forEach((p) => allTimes.add(new Date(p.occurredAt).getTime()))
+      const normalized = series
+        .map((point) => ({
+          ...point,
+          timeMs: new Date(point.occurredAt).getTime(),
+        }))
+        .filter((point) => Number.isFinite(point.timeMs))
+        .sort((a, b) => a.timeMs - b.timeMs)
+      if (!normalized.length) continue
+      seriesByDesk[deskId] = normalized
+      minTime = Math.min(minTime, normalized[0].timeMs)
+      maxTime = Math.max(maxTime, normalized[normalized.length - 1].timeMs)
     }
 
-    const frameTimes = Array.from(allTimes).sort((a, b) => a - b)
-    if (!frameTimes.length) return
+    if (!Number.isFinite(minTime) || maxTime <= 0) return
 
-    const heightsByDesk: Record<string, number[]> = {}
-    const collisionsByDesk: Record<string, boolean[]> = {}
-
-    for (const [deskId, series] of Object.entries(seriesByDesk)) {
-      let idx = 0
-      let lastHeight = series[0]?.positionMm ?? 0
-      let lastCollision = series[0]?.isCollision ?? false
-      const heights: number[] = []
-      const collisions: boolean[] = []
-
-      for (const t of frameTimes) {
-        while (idx < series.length && new Date(series[idx].occurredAt).getTime() <= t) {
-          lastHeight = series[idx].positionMm
-          lastCollision = series[idx].isCollision
-          idx++
-        }
-        heights.push(lastHeight)
-        collisions.push(lastCollision)
-      }
-
-      heightsByDesk[deskId] = heights
-      collisionsByDesk[deskId] = collisions
-    }
-
-    setTimeline({ frameTimes, heightsByDesk, collisionsByDesk })
-    setCurrentFrame(0)
+    setTimeline({ minTime, maxTime, seriesByDesk })
+    playbackTimeRef.current = minTime
+    setPlaybackTimeMs(minTime)
     setMode('playback')
     setPlaying(true)
   }
 
   useEffect(() => {
+    if (!timeline) return
+    playbackTimeRef.current = timeline.minTime
+    setPlaybackTimeMs(timeline.minTime)
+  }, [timeline])
+
+  useEffect(() => {
     if (!timeline || !playing) return
-    const totalFrames = timeline.frameTimes.length
-    if (!totalFrames) return
-    const interval = window.setInterval(() => {
-      setCurrentFrame((prev) => (prev + 1) % totalFrames)
-    }, 400)
-    return () => window.clearInterval(interval)
-  }, [timeline, playing])
+
+    let rafId = 0
+    let lastTs = performance.now()
+    let lastUpdateTs = lastTs
+
+    const tick = (ts: number) => {
+      const delta = ts - lastTs
+      lastTs = ts
+
+      const current = playbackTimeRef.current ?? timeline.minTime
+      let next = current + delta * playbackRate
+      if (next > timeline.maxTime) {
+        next = timeline.minTime
+      }
+      playbackTimeRef.current = next
+
+      if (ts - lastUpdateTs >= PLAYBACK_UPDATE_INTERVAL_MS) {
+        lastUpdateTs = ts
+        setPlaybackTimeMs(next)
+      }
+
+      rafId = requestAnimationFrame(tick)
+    }
+
+    rafId = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(rafId)
+  }, [playing, timeline, playbackRate])
 
   const playbackTimeLabel =
-    mode === 'playback' && timeline?.frameTimes.length
-      ? new Date(
-          timeline.frameTimes[Math.min(currentFrame, timeline.frameTimes.length - 1)]
-        ).toLocaleTimeString()
+    mode === 'playback' && timeline && playbackTimeMs !== null
+      ? new Date(playbackTimeMs).toLocaleTimeString()
       : null
+  const playbackDurationMs = timeline ? Math.max(0, timeline.maxTime - timeline.minTime) : 0
 
   const handleSearchSubmit = () => {
     const term = search.trim().toLowerCase()
@@ -327,24 +373,80 @@ export function Desks3DView() {
     }
   }
 
-  const activeFrameIndex =
-    mode === 'playback' && timeline?.frameTimes.length
-      ? Math.min(currentFrame, timeline.frameTimes.length - 1)
-      : 0
+  const getPlaybackSample = useCallback(
+    (deskId: string) => {
+      if (!timeline || playbackTimeMs === null) return null
+      const series = timeline.seriesByDesk[deskId]
+      if (!series || series.length === 0) return null
+
+      const t = playbackTimeMs
+      if (t <= series[0].timeMs) {
+        return {
+          height: series[0].positionMm,
+          collision: series[0].isCollision,
+          status: series[0].status,
+        }
+      }
+      if (t >= series[series.length - 1].timeMs) {
+        const last = series[series.length - 1]
+        return { height: last.positionMm, collision: last.isCollision, status: last.status }
+      }
+
+      let lo = 0
+      let hi = series.length - 1
+      while (lo < hi - 1) {
+        const mid = Math.floor((lo + hi) / 2)
+        if (series[mid].timeMs <= t) {
+          lo = mid
+        } else {
+          hi = mid
+        }
+      }
+
+      const a = series[lo]
+      const b = series[lo + 1]
+      const gap = b.timeMs - a.timeMs
+      const speedA = Math.abs(a.speedMms ?? 0)
+      const speedB = Math.abs(b.speedMms ?? 0)
+      const allowInterpolation = gap > 0 && (gap <= PLAYBACK_MAX_GAP_MS || speedA > 0 || speedB > 0)
+      if (!allowInterpolation) {
+        return { height: a.positionMm, collision: a.isCollision, status: a.status }
+      }
+
+      const ratio = Math.min(1, Math.max(0, (t - a.timeMs) / gap))
+      const height = a.positionMm + (b.positionMm - a.positionMm) * ratio
+      const collision = ratio < 0.5 ? a.isCollision : b.isCollision
+      const status = ratio < 0.5 ? a.status : b.status
+      return { height, collision, status }
+    },
+    [timeline, playbackTimeMs]
+  )
+
+  const handlePlaybackScrubStart = useCallback(() => {
+    setPlaying(false)
+  }, [])
 
   useEffect(() => {
-    if (mode !== 'playback' || !timeline || !selectedDeskId) {
+    if (mode !== 'playback' || !timeline || !selectedDeskId || playbackTimeMs === null) {
       setPlayback({ active: false, deskId: null })
       return
     }
-    const height = timeline.heightsByDesk[selectedDeskId]?.[activeFrameIndex]
+    const sample = getPlaybackSample(selectedDeskId)
     setPlayback({
       active: true,
       deskId: selectedDeskId,
-      heightMm: typeof height === 'number' ? height : undefined,
+      heightMm: typeof sample?.height === 'number' ? sample.height : undefined,
       timeLabel: playbackTimeLabel ?? undefined,
     })
-  }, [mode, timeline, selectedDeskId, activeFrameIndex, playbackTimeLabel, setPlayback])
+  }, [
+    mode,
+    timeline,
+    selectedDeskId,
+    playbackTimeMs,
+    playbackTimeLabel,
+    setPlayback,
+    getPlaybackSample,
+  ])
 
   return (
     <div className="w-full h-full relative">
@@ -434,7 +536,8 @@ export function Desks3DView() {
                   setMode('live')
                   setPlaying(false)
                   setTimeline(null)
-                  setCurrentFrame(0)
+                  setPlaybackTimeMs(null)
+                  playbackTimeRef.current = null
                 }}
               >
                 Live
@@ -447,7 +550,7 @@ export function Desks3DView() {
             <input
               type="range"
               min={0.6}
-              max={1.6}
+              max={mode === 'playback' ? 2.5 : 1.6}
               step={0.1}
               value={speedScale}
               onChange={(event) => setSpeedScale(Number(event.target.value))}
@@ -464,9 +567,17 @@ export function Desks3DView() {
             <input
               type="range"
               min={0}
-              max={Math.max(0, timeline.frameTimes.length - 1)}
-              value={activeFrameIndex}
-              onChange={(e) => setCurrentFrame(Number(e.target.value))}
+              max={playbackDurationMs}
+              value={playbackTimeMs !== null ? Math.max(0, playbackTimeMs - timeline.minTime) : 0}
+              onChange={(e) => {
+                if (!timeline) return
+                const next = timeline.minTime + Number(e.target.value)
+                playbackTimeRef.current = next
+                setPlaybackTimeMs(next)
+              }}
+              onPointerDown={handlePlaybackScrubStart}
+              onTouchStart={handlePlaybackScrubStart}
+              onKeyDown={handlePlaybackScrubStart}
               className="w-56"
             />
           </div>
@@ -503,18 +614,15 @@ export function Desks3DView() {
               : false
           const hasActiveCommand = holdActive && typeof targetHeightMm === 'number'
 
-          const playbackHeight =
-            mode === 'playback' && timeline
-              ? (timeline.heightsByDesk[desk.deskId]?.[activeFrameIndex] ??
-                desk.reported.positionMm)
-              : null
-          const reportedHeightMm = playbackHeight ?? desk.reported.positionMm
+          const playbackSample = mode === 'playback' ? getPlaybackSample(desk.deskId) : null
+          const reportedHeightMm = playbackSample?.height ?? desk.reported.positionMm
           const commandActive = mode !== 'playback' && hasActiveCommand
 
-          const collisionNow =
-            mode === 'playback' && timeline
-              ? (timeline.collisionsByDesk[desk.deskId]?.[activeFrameIndex] ?? false)
-              : false
+          const collisionNow = mode === 'playback' ? (playbackSample?.collision ?? false) : false
+          const statusNow =
+            mode === 'playback'
+              ? (playbackSample?.status ?? desk.reported.status)
+              : desk.reported.status
 
           const hasConflict = isRecentCommandConflict(desk.latestCommand)
           const reportedFlags = desk.reported.flags ?? {}
@@ -531,22 +639,30 @@ export function Desks3DView() {
           return (
             <DeskMesh
               key={desk.deskId}
+              deskId={desk.deskId}
               layoutX={layout.x}
               layoutZ={layout.z}
               reportedHeightMm={reportedHeightMm}
-              reportedSpeedMms={desk.reported.speedMms}
-              reportedAt={desk.reported.capturedAt ?? desk.updatedAt}
+              reportedSpeedMms={mode === 'playback' ? 0 : desk.reported.speedMms}
+              reportedAt={
+                mode === 'playback' ? undefined : (desk.reported.capturedAt ?? desk.updatedAt)
+              }
               targetHeightMm={commandActive ? targetHeightMm : undefined}
               commandActive={commandActive}
               nominalSpeedMms={desk.metadata?.nominalSpeedMms ?? undefined}
-              status={desk.reported.status}
+              status={statusNow}
               online={desk.reported.online}
               collision={collisionNow}
               blocked={Boolean(blocked)}
               hasConflict={hasConflict}
               isSelected={desk.deskId === selectedDeskId}
+              isHovered={desk.deskId === hoveredDeskId}
               showTarget={desk.deskId === selectedDeskId}
               speedScale={speedScale}
+              playbackActive={mode === 'playback'}
+              playbackPaused={mode === 'playback' && !playing}
+              playbackRate={playbackRate}
+              onHover={setHoveredDeskId}
               onClick={() => setSelectedDeskId(desk.deskId)}
             />
           )
